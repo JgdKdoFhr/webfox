@@ -7,23 +7,29 @@ on:
   pull_request:
     paths: [deps/**, patches/**, tools/check-patches.sh, .github/workflows/patches.yml]
 
+# Least privilege: read-only by default; only the Renovate job below may push.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  check:
+  regenerate:
+    # Renovate branches of THIS repository only (never forks, whatever their branch is called)
+    if: >-
+      github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.head_ref || github.ref }}
-      - uses: actions/cache@v6
+          ref: ${{ github.head_ref }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/patch-check/src/*.tar.*
           key: upstream-${{ hashFiles('deps/versions.env') }}
           restore-keys: upstream-
-      - name: regenerate patches (Renovate PRs)
-        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/')
+      - name: regenerate patches and push them to the PR
         run: |
           tools/check-patches.sh --update || true
           if ! git diff --quiet -- patches; then
@@ -32,5 +38,17 @@ jobs:
             git commit -am "patches: regenerate for updated upstream versions"
             git push
           fi
+
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/patch-check/src/*.tar.*
+          key: upstream-${{ hashFiles('deps/versions.env') }}
+          restore-keys: upstream-
       - name: check
         run: tools/check-patches.sh

@@ -1,0 +1,11 @@
+# Review responsibility. With a ruleset requiring code owner review (after going public), changes to these paths
+# need the owner's approval. Later rules win, so the sensitive paths are listed explicitly at the end.
+*                     @JgdKdoFhr
+
+# Sensitive: CI (runs code with repository tokens), build/release tooling, patches applied to Firefox and GTK
+/.github/             @JgdKdoFhr
+/tools/               @JgdKdoFhr
+/patches/             @JgdKdoFhr
+/mozconfigs/          @JgdKdoFhr
+/renovate.json        @JgdKdoFhr
+/branding/            @JgdKdoFhr

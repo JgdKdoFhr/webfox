@@ -10,6 +10,10 @@ on:
     paths: [deps/**, patches/**, tools/**, spikes/**, .envrc, .github/workflows/webos-deps.yml]
   workflow_dispatch:
 
+# Least privilege: build only, artifacts are uploaded with the job's own runtime token.
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,14 +25,16 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils patch python3 \
             clang lld llvm dpkg-dev file direnv >/dev/null
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             toolchain
             .tools
           key: tools-${{ hashFiles('deps/versions.env', 'tools/setup.sh', 'tools/setup-cross.sh') }}
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/webos-deps-src/*.tar.*
           key: upstream-${{ hashFiles('deps/versions.env') }}
@@ -48,11 +54,11 @@ jobs:
         run: |
           spikes/hello-wayland/build.sh
           spikes/gtk-hello/build.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: webfox-spikes-${{ github.sha }}
           path: spikes/*/out/*.ipk
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: build-logs-${{ github.sha }}
