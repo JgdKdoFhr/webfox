@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help with installing
+    url: https://github.com/JgdKdoFhr/webfox/discussions/categories/q-a
+    about: Ask in Discussions - issues are for reproducible bugs and device reports.
+  - name: Idea or feature request
+    url: https://github.com/JgdKdoFhr/webfox/discussions/categories/ideas
+    about: Discuss it first; concrete, agreed ideas become issues.
+  - name: Security vulnerability
+    url: https://github.com/JgdKdoFhr/webfox/security/advisories/new
+    about: Report privately, never in a public issue (see SECURITY.md).
+  - name: Bug in Firefox itself (also in official Firefox ESR)
+    url: https://bugzilla.mozilla.org/
+    about: Problems that are not specific to webfox belong to Mozilla.

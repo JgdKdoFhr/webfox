@@ -1,0 +1,72 @@
+# Maintaining webfox
+
+Notes for maintainers: how issues are triaged, ready-made replies, and what to do when the project suddenly gets a
+lot of attention. Commands use the GitHub CLI (`gh`) from the repository root.
+
+## Triage
+
+New issues get the `triage` label from the issue forms. Going through them:
+
+1. **Duplicate?** Close with the duplicate reply, link the original, add `duplicate`.
+2. **Not a webfox problem?** Firefox bug (also in official Firefox ESR) or LG/webOS problem: `upstream`, close with
+   the upstream reply. Question instead of a bug: convert to a discussion (issue menu: *Convert to discussion*).
+3. **Missing information?** Ask, add `needs-info`. No answer after 14 days: close (it can always be reopened).
+4. **Valid:** remove `triage`, add an `area:*` label; `good first issue` if it is small and well described.
+5. **Device reports:** add `compat:works` or `compat:broken`, update the compatibility list in the README, close.
+
+Security reports never go through issues; if one is posted publicly, copy the essentials into a private advisory,
+then delete the issue (or edit out the details) and tell the reporter why.
+
+## Saved replies
+
+GitHub stores saved replies per user (Settings > Saved replies); copy these there.
+
+**Needs log**
+> Thanks for the report! To look into it we need the log: on the TV it is `/tmp/webfox.log` (over the developer-mode
+> SSH connection, e.g. with webOS Dev Manager). Please paste it here, after removing anything personal.
+
+**Duplicate**
+> Thanks! This is already tracked in #NUMBER, so I'm closing this one - please add a thumbs-up and any new details
+> there; that helps us prioritise.
+
+**Upstream (Firefox)**
+> This also happens in official Firefox ESR, so it's a Firefox bug rather than a webfox one. Please report it to
+> Mozilla at https://bugzilla.mozilla.org - feel free to link the report here, and we'll pick up the fix with the next
+> ESR update.
+
+**Unsupported TV**
+> Thanks for testing! webfox currently targets webOS VERSION and newer in Developer Mode; MODEL runs webOS X, which
+> lacks WHAT. We'll keep this open as a device report in case support becomes possible.
+
+**Question, not a bug**
+> Thanks! This is a question rather than a bug, so I'm moving it to Discussions (Q&A), where others can find the
+> answer too.
+
+**AI-generated PR without testing**
+> Thanks for the contribution! We welcome AI-assisted changes, but they need to be disclosed and tested by the
+> contributor (see CONTRIBUTING.md and AI-DISCLOSURE.md). Please tell us how you tested this, and on which TV if it
+> affects the TV build.
+
+## When a wave of attention hits
+
+Signs: dozens of new issues a day, many duplicates, heated threads. The goal is to keep the issue tracker usable
+and yourself sane; nothing has to be answered the same day.
+
+- **Pin a "Known issues / FAQ" issue** (already exists, keep it current) and point people to it.
+- **Limit interactions temporarily** (stops new users from commenting/opening issues; 24h, 3 days, 1 week, 1 or 6
+  months):
+  `gh api -X PUT repos/{owner}/{repo}/interaction-limits -f limit=existing_users -f expiry=three_days`
+  (`collaborators_only` is stricter; remove with `gh api -X DELETE repos/{owner}/{repo}/interaction-limits`)
+- **Lock a heated thread:** `gh issue lock NUMBER --reason too_heated`
+- **Pause Renovate** so its PRs don't add noise: set `"enabled": false` in `renovate.json` (or tick the checkbox
+  in the Dependency Dashboard issue), revert later.
+- **Bulk-close duplicates** of one topic: search, then close each with the duplicate reply. Don't feel obliged to
+  answer every comment.
+- **Ask for help:** active, friendly contributors can get the *Triage* role (Settings > Collaborators) - it allows
+  labelling, closing and converting issues, but no code changes.
+
+## Releases (planned)
+
+Not set up yet; the plan: a tag `vX.Y.Z` triggers a workflow that builds the IPK, attaches it to a GitHub release
+with SHA-256 checksums and a build provenance attestation, and the Homebrew Channel listing is updated from there.
+Every release is tested on a real TV before it is published.

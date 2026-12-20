@@ -1,21 +1,51 @@
 name: Device report
-description: Results of the spikes / builds on your webOS TV
-labels: [device-report]
+description: Does webfox (or a test spike) work on your TV model? Every model helps.
+labels: [device-report, triage]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        One report per TV model and webfox version. Reports of TVs where it **works** are just as useful as failures:
+        they go into the compatibility list in the README.
   - type: input
     id: model
-    attributes: { label: TV model, placeholder: "e.g. OLED55C9" }
+    attributes: { label: TV model, placeholder: "e.g. OLED55C9", description: "Settings > General > About this TV" }
     validations: { required: true }
   - type: input
     id: webos
-    attributes: { label: webOS version, description: "Settings > General > About this TV (or /var/run/nyx/os_info.json)" }
+    attributes:
+      label: webOS version
+      description: "Settings > General > About this TV (or /var/run/nyx/os_info.json over SSH)"
+      placeholder: "e.g. 4.10.2"
     validations: { required: true }
   - type: dropdown
     id: root
-    attributes: { label: Rooted?, options: ["No (Developer Mode only)", "Yes"] }
+    attributes: { label: "Rooted?", options: ["No (Developer Mode only)", "Yes"] }
+    validations: { required: true }
   - type: input
     id: what
-    attributes: { label: What did you run?, placeholder: "spikes/gtk-hello, commit abc1234" }
+    attributes:
+      label: What did you run?
+      placeholder: "webfox 153.9.0 (IPK from the release) / spikes/gtk-hello at commit abc1234"
+    validations: { required: true }
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - "Works: pages load and it is usable"
+        - "Starts, but with problems (describe below)"
+        - "Does not start / crashes"
+        - "Does not install"
+    validations: { required: true }
+  - type: textarea
+    id: notes
+    attributes:
+      label: What worked, what did not?
+      placeholder: "Remote control, on-screen keyboard, video, sound, extensions, speed, memory ..."
   - type: textarea
     id: log
-    attributes: { label: Log output, description: "e.g. /tmp/gtkhello.log - remove anything personal", render: text }
+    attributes:
+      label: Log output
+      description: "/tmp/webfox.log on the TV (or the spike's log in /tmp). Remove anything personal."
+      render: text

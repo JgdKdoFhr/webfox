@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in webfox does not work as it should (reproducible)
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Before you start:
+        - Questions and "how do I ..." go to [Discussions](../discussions/categories/q-a).
+        - Security problems: **never here**, report them privately (see SECURITY.md).
+        - Search existing issues first; a thumbs-up on an existing one helps more than a duplicate.
+        - Does the same happen in official Firefox ESR on a computer? Then it is a Firefox bug for Mozilla.
+  - type: input
+    id: version
+    attributes:
+      label: webfox version or commit
+      placeholder: "e.g. 153.9.0 or commit abc1234"
+    validations: { required: true }
+  - type: input
+    id: model
+    attributes:
+      label: TV model
+      description: "Settings > General > About this TV. Leave empty for the desktop test build."
+      placeholder: "e.g. OLED55C9"
+  - type: input
+    id: webos
+    attributes:
+      label: webOS version
+      placeholder: "e.g. 4.10.2"
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options: ["On the TV", "Desktop test build", "Building from source"]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start webfox
+        2. Open https://example.org
+        3. ...
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        On the TV: /tmp/webfox.log (over the developer-mode SSH connection). Building: the end of the build log.
+        Remove anything personal first (IP addresses, names, URLs you visited).
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and discussions.
+          required: true
+        - label: The log and description contain no personal data.
+          required: true

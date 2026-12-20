@@ -18,6 +18,11 @@ jobs:
           sudo apt-get -qq install shellcheck >/dev/null && shellcheck -S error $(git ls-files '*.sh')
       - name: python syntax
         run: python3 -m py_compile $(git ls-files '*.py')
+      - name: yaml syntax (workflows, issue forms)
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || sudo apt-get -qq install python3-yaml >/dev/null
+          python3 -c 'import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]' $(git ls-files '*.yml' '*.yaml')
+          python3 -m json.tool renovate.json >/dev/null
       - name: no personal data
         # private IPs, MAC addresses, private keys, home directories, email addresses other than GitHub noreply
         run: |
