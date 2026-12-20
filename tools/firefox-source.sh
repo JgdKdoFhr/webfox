@@ -5,6 +5,8 @@
 #                                    repo: commit "pristine" (tagged) + the patch series applied with git am
 #   tools/firefox-source.sh export   rewrite patches/firefox/ from the commits pristine..HEAD in $FXW_SRC
 #   tools/firefox-source.sh status   list the patch commits and uncommitted changes
+#   tools/firefox-source.sh sync     CI: fetch if missing, else re-apply the patch series only if it changed
+#                                    (unchanged files keep their timestamps -> incremental builds)
 #
 # Work on Firefox: edit in $FXW_SRC, commit there (one commit per patch, message = patch description), export.
 set -euo pipefail
@@ -48,10 +50,34 @@ export)
   G format-patch -q --zero-commit --no-signature --no-stat -o "$PATCHES" pristine..HEAD
   ls "$PATCHES"
   ;;
+sync)
+  hash=$(cat "$PATCHES"/*.patch 2>/dev/null | sha256sum | cut -c1-16)
+  if [ ! -d "$FXW_SRC/.git" ] || ! G rev-parse -q --verify pristine >/dev/null; then
+    rm -rf "$FXW_SRC"
+    "$0" fetch
+  elif [ "$(cat "$FXW_SRC/.git/webfox-patches" 2>/dev/null)" = "$hash" ]; then
+    echo "$FXW_SRC: patch series unchanged"
+    exit 0
+  else
+    # never throw away local work: uncommitted changes, or commits made since the last sync
+    if [ -n "$(G status --porcelain --untracked-files=no)" ] || \
+       { [ -f "$FXW_SRC/.git/webfox-head" ] && [ "$(G rev-parse HEAD)" != "$(cat "$FXW_SRC/.git/webfox-head")" ]; }; then
+      echo "$FXW_SRC has local changes or commits - export them (tools/firefox-source.sh export) first"; exit 1
+    fi
+    G am --abort >/dev/null 2>&1 || true
+    G reset -q --hard pristine
+    shopt -s nullglob
+    p=("$PATCHES"/*.patch)
+    if [ ${#p[@]} -gt 0 ]; then G am -q --keep-cr "${p[@]}"; fi
+    echo "$FXW_SRC: re-applied ${#p[@]} patches"
+  fi
+  echo "$hash" > "$FXW_SRC/.git/webfox-patches"
+  G rev-parse HEAD > "$FXW_SRC/.git/webfox-head"
+  ;;
 status)
   G log --oneline pristine..HEAD
   G status --short --untracked-files=no
   ;;
 *)
-  sed -n '2,9p' "$0"; exit 1 ;;
+  sed -n '2,11p' "$0"; exit 1 ;;
 esac

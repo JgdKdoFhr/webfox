@@ -1,0 +1,70 @@
+name: firefox-webos
+# Full Firefox build for the TV + IPK, on the maintainer's self-hosted runner (label webfox-build: 32 cores; GitHub's
+# hosted runners are too small for Firefox). The runner keeps its workspace between runs, so builds are incremental.
+#
+# SECURITY: a self-hosted runner executes whatever the workflow says. This workflow therefore NEVER runs for pull
+# requests (a PR could change the workflow itself) - only for pushes to main and manual starts by the maintainer.
+# Before the repository goes public, the runner moves to a private build repository (see the go-public checklist).
+on:
+  push:
+    branches: [main]
+    paths:
+      - patches/**
+      - mozconfigs/webos
+      - webos/**
+      - deps/versions.env
+      - tools/build.sh
+      - tools/build-webos-deps.sh
+      - tools/firefox-source.sh
+      - tools/package-webos.sh
+      - tools/bundle-libs.py
+      - branding/**
+      - .github/workflows/firefox-webos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefox-webos
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'JgdKdoFhr/webfox' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, webfox-build]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: false            # keep .tools, toolchain, .mozbuild, src/ and build/ between runs (all git-ignored)
+          persist-credentials: false
+      - name: project-local tools (first run downloads the toolchains)
+        run: |
+          [ -x toolchain/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-gcc ] || tools/setup.sh
+          tools/setup-cross.sh
+      - name: environment (same .envrc as on dev machines)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          direnv allow . && direnv export gha >> "$GITHUB_ENV"
+      - name: GTK stack for webOS
+        run: tools/build-webos-deps.sh
+      - name: Firefox source + patch series
+        run: tools/firefox-source.sh sync
+      - name: build Firefox for webOS
+        run: tools/build.sh webos
+      - name: package IPK
+        run: tools/package-webos.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webfox-ipk-${{ github.sha }}
+          path: build/ipk/*.ipk
+          if-no-files-found: error
+          retention-days: 3       # private repos get 500 MB of artifact storage; an IPK is ~100 MB
+          compression-level: 0    # the IPK is already compressed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: firefox-webos-logs-${{ github.sha }}
+          path: build/logs/
+          retention-days: 3
