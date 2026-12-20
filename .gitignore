@@ -3,3 +3,4 @@ build/
 toolchain/
 *.tar.*
 *.ipk
+spikes/*/out/
