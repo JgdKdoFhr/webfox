@@ -15,6 +15,8 @@ rc=0
 
 for dir in "$ROOT"/patches/*/; do
   name=$(basename "$dir")
+  # Firefox patches apply to the Firefox source (tools/firefox-source.sh), not to a deps/ component
+  [ "$name" = firefox ] && continue
   entry=""
   for c in "${COMPONENTS[@]}"; do [[ $c == "$name|"* ]] && entry=$c; done
   if [ -z "$entry" ]; then echo "?? patches/$name: no such component in deps/sources.sh"; rc=1; continue; fi
