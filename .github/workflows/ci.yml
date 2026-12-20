@@ -1,0 +1,16 @@
+name: checks
+on: [push, pull_request]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shell syntax
+        run: |
+          for f in $(git ls-files '*.sh') .envrc; do bash -n "$f"; done
+          sudo apt-get -qq install shellcheck >/dev/null && shellcheck -S error $(git ls-files '*.sh')
+      - name: python syntax
+        run: python3 -m py_compile $(git ls-files '*.py')
+      - name: no personal data
+        run: |
+          ! git grep -nIE '192\.168\.[0-9]+\.[0-9]+|BEGIN (RSA|OPENSSH) PRIVATE KEY|DEVICE_PASSPHRASE='
