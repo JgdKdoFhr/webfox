@@ -21,7 +21,7 @@ grep -vE '^(libc6|libgcc|debconf|dpkg|perl|init-system|systemd|udev|dbus-system|
   need.txt > need2.txt
 echo shared-mime-info pulseaudio-utils libpulse0 libegl1 libegl-mesa0 libgl1 libglx-mesa0 libgbm1 \
   mesa-libgallium libgles2 libglvnd0 libdrm2 librsvg2-common xkb-data libasound2t64 libasound2-data \
-  fonts-dejavu-core fonts-liberation fonts-noto-color-emoji | tr ' ' '\n' >> need2.txt
+  fonts-dejavu-core fonts-liberation fonts-noto-color-emoji fonts-droid-fallback | tr ' ' '\n' >> need2.txt
 xargs apt-get download -q < need2.txt >/dev/null 2>&1 || true
 for d in ./*.deb; do dpkg-deb -x "$d" "$G"; done
 

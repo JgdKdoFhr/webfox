@@ -22,6 +22,13 @@ Machine-specific settings (TV ssh alias, IPs) go in `.envrc.local` (git-ignored)
 | `src/` | Firefox ESR source | no |
 | `build/` | object dirs (`obj-desktop`, `obj-webos`) | no |
 
+## Automated tests
+
+`tests/run.py` starts a fresh headless desktop build and checks: page load, rendering, codecs (H.264/AAC/VP9/AV1/Opus),
+video playback, audio backend, uBlock Origin + Privacy Badger install from AMO, uBlock blocking a tracker, and total
+memory against the TV budget (`--memory-budget`, default 350 MB). Results: `build/test-out/results.json`.
+`tools/fxq.py` queries a running build (gfx, media, addon, js) via Marionette.
+
 ## Three ways to test
 
 1. **Desktop build** (x86_64): same code, runs as a window on the build host (WSLg/Wayland).
