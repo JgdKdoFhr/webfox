@@ -22,13 +22,13 @@ jobs:
           apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils patch python3 \
             clang lld llvm dpkg-dev file >/dev/null
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             toolchain
             .tools
           key: tools-${{ hashFiles('deps/versions.env', 'tools/setup.sh', 'tools/setup-cross.sh') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: build/webos-deps-src/*.tar.*
           key: upstream-${{ hashFiles('deps/versions.env') }}
