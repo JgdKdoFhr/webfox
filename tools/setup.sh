@@ -27,11 +27,13 @@ if [ ! -x "$ROOT/toolchain/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-l
 fi
 (cd "$ROOT/toolchain/arm-webos-linux-gnueabi_sdk-buildroot" && ./relocate-sdk.sh >/dev/null)
 
-step "qemu-user + xz (Debian packages unpacked into .tools, not installed)"
-(cd "$T/deb" && apt-get download -q qemu-user xz-utils >/dev/null)
+step "qemu-user, xz, unzip, make, m4, bzip2 (Debian packages unpacked into .tools, not installed)"
+(cd "$T/deb" && apt-get download -q qemu-user xz-utils unzip make m4 bzip2 >/dev/null)
 for d in "$T"/deb/*.deb; do dpkg-deb -x "$d" "$T/root"; done
 ln -sf "$T/root/usr/bin/qemu-arm" "$T/bin/qemu-arm"
 ln -sf "$T/root/usr/bin/xz" "$T/bin/xz"
+for b in unzip make m4 bzip2; do ln -sf "$T/root/usr/bin/$b" "$T/bin/$b"; done
+ln -sf "$T/root/usr/bin/make" "$T/bin/gmake"
 
 step "uv + Python (project-local)"
 curl -fsSL https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz \

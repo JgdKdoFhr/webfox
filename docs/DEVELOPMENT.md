@@ -17,7 +17,7 @@ Machine-specific settings (TV ssh alias, IPs) go in `.envrc.local` (git-ignored)
 | Path | Content | In git |
 |---|---|---|
 | `toolchain/` | webOS cross toolchain (buildroot-nc4, `arm-webos-linux-gnueabi`, GCC 16) | no |
-| `.tools/` | qemu-arm, xz, uv + Python, rustup/cargo, `tvroot/` (TV runtime libs) | no |
+| `.tools/` | qemu-arm, xz, unzip, uv + Python, rustup/cargo, `tvroot/` (TV runtime libs) | no |
 | `.mozbuild/` | Firefox bootstrap toolchains (clang, node, nasm, cbindgen, sysroots) | no |
 | `src/` | Firefox ESR source | no |
 | `build/` | object dirs (`obj-desktop`, `obj-webos`) | no |

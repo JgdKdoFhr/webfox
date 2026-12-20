@@ -1,0 +1,22 @@
+# Desktop (x86_64 Linux) build of firefox-webos: same code as the TV build, for fast local tests on WSLg/Wayland.
+# Usage: MOZCONFIG=$FXW_ROOT/mozconfigs/desktop ./mach build   (tools/build.sh desktop does this)
+
+# Toolchains (clang, rust, node, nasm, cbindgen, sysroot with GTK headers) are fetched into $MOZBUILD_STATE_PATH
+ac_add_options --enable-bootstrap
+
+ac_add_options --enable-application=browser
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../../build/obj-desktop
+
+# Like the TV: Wayland only, no X11
+ac_add_options --enable-default-toolkit=cairo-gtk3-wayland-only
+
+# Trademark: a modified build must not use official Firefox branding
+ac_add_options --with-branding=browser/branding/unofficial
+
+# Not needed for this port; saves build time
+ac_add_options --disable-crashreporter
+ac_add_options --disable-updater
+ac_add_options --disable-tests
+ac_add_options --disable-debug
+ac_add_options --enable-optimize
+ac_add_options --without-wasm-sandboxed-libraries
