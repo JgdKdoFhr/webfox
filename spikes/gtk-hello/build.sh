@@ -14,10 +14,13 @@ CFLAGS=$(webos-pkg-config --cflags gtk+-3.0 gtk+-wayland-3.0)
 LIBS=$(webos-pkg-config --libs gtk+-3.0)
 "$WEBOS_SDK/bin/$WEBOS_TRIPLE-gcc" --sysroot="$SYSROOT" -O2 -march=armv7-a -mfloat-abi=softfp -mfpu=neon \
   $CFLAGS -o "$A/bin/gtkhello" "$HERE/main.c" $LIBS \
-  -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../lib' -Wl,-rpath-link,"$SYSROOT/usr/lib"
+  -rdynamic -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../lib' -Wl,-rpath-link,"$SYSROOT/usr/lib"
 
-python3 "$FXW_ROOT/tools/bundle-libs.py" "$SYSROOT" "$A/lib" "$A/bin/gtkhello"
-"$WEBOS_SDK/bin/$WEBOS_TRIPLE-strip" --strip-unneeded "$A/bin/gtkhello" "$A"/lib/*.so* 2>/dev/null || true
+IM=$SYSROOT/usr/lib/gtk-3.0/3.0.0/immodules/libim-webos.so   # on-screen keyboard (webos/im-module)
+mkdir -p "$A/lib/gtk-3.0/3.0.0/immodules" && cp "$IM" "$A/lib/gtk-3.0/3.0.0/immodules/"
+patchelf --force-rpath --set-rpath '$ORIGIN/../../..' "$A/lib/gtk-3.0/3.0.0/immodules/libim-webos.so"
+python3 "$FXW_ROOT/tools/bundle-libs.py" "$SYSROOT" "$A/lib" "$A/bin/gtkhello" "$IM"
+[ -n "${KEEP_SYMBOLS:-}" ] || "$WEBOS_SDK/bin/$WEBOS_TRIPLE-strip" --strip-unneeded "$A/bin/gtkhello" "$A"/lib/*.so* 2>/dev/null || true
 
 # GSettings schemas GTK needs (org.gtk.Settings.*), compiled for the app
 cp "$SYSROOT"/usr/share/glib-2.0/schemas/org.gtk.Settings.*.gschema.xml "$A/share/glib-2.0/schemas/"

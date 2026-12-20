@@ -128,14 +128,22 @@ install_into_sysroot() {
   fi
 }
 
+# changes to a component's patches must trigger a rebuild (and a fresh, re-patched source tree)
+patch_hash() {
+  if [ -d "$FXW_ROOT/patches/$1" ]; then cat "$FXW_ROOT"/patches/"$1"/*.patch | sha256sum | cut -c1-12; else echo none; fi
+}
+
 build_one() {
   local name=$1 ver=$2 url=$3
   local dir log=$LOGDIR/$name.log
   dir=$(fetch_source "$SRC" "$name" "$ver" "$url")
+  if [ -f "$dir/.patched" ] && [ "$(cat "$dir/.patched")" != "$(patch_hash "$name")" ]; then
+    rm -rf "$dir"; dir=$(fetch_source "$SRC" "$name" "$ver" "$url")   # patches changed: start from pristine
+  fi
   # local patches (patches/<name>/*.patch) applied once
   if [ -d "$FXW_ROOT/patches/$name" ] && [ ! -f "$dir/.patched" ]; then
     for p in "$FXW_ROOT"/patches/"$name"/*.patch; do patch -d "$dir" -p1 < "$p"; done
-    touch "$dir/.patched"
+    patch_hash "$name" > "$dir/.patched"
   fi
   echo "== $name $ver"
   rm -rf "$BLD/$name"
@@ -156,8 +164,31 @@ make_cross
 for c in "${COMPONENTS[@]}"; do
   IFS='|' read -r name ver url <<<"$c"
   if [ $# -gt 0 ]; then [[ " $* " == *" $name "* ]] || continue
-  elif [ -f "$BLD/$name/.done-$ver" ]; then echo "== $name $ver (done)"; continue; fi
+  elif [ -f "$BLD/$name/.done-$ver-$(patch_hash "$name")" ]; then echo "== $name $ver (done)"; continue; fi
   build_one "$name" "$ver" "$url"
-  touch "$BLD/$name/.done-$ver"
+  touch "$BLD/$name/.done-$ver-$(patch_hash "$name")"
 done
+# webfox's own components (sources in the repo), built against the stack above
+build_local() {
+  local name=$1 dir=$2 log=$LOGDIR/$1.log hash
+  hash=$(cat "$dir"/* | sha256sum | cut -c1-12)
+  if [ $# -gt 2 ] || [ ! -f "$BLD/$name/.done-$hash" ]; then
+    echo "== $name (local)"
+    rm -rf "$BLD/$name"
+    if meson setup "$BLD/$name" "$dir" --cross-file "$CROSS" --native-file "$NATIVE" --prefix=/usr --libdir=lib \
+         --buildtype=release -Dbuild.pkg_config_path="$FXW_ROOT/.tools/host-pkgconfig" > "$log" 2>&1 \
+       && ninja -C "$BLD/$name" >> "$log" 2>&1 \
+       && DESTDIR="$SYSROOT" meson install -C "$BLD/$name" --no-rebuild >> "$log" 2>&1; then
+      echo "   ok"; touch "$BLD/$name/.done-$hash"
+    else
+      echo "   FAILED, log: $log"; grep -E "ERROR|error:|warning: implicit" "$log" | head -15; return 1
+    fi
+  else
+    echo "== $name (local, done)"
+  fi
+}
+if [ $# -eq 0 ] || [[ " $* " == *" im-webos "* ]]; then
+  build_local im-webos "$FXW_ROOT/webos/im-module"
+fi
+
 echo "all done: $SYSROOT"

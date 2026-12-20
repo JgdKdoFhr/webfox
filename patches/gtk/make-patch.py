@@ -8,6 +8,10 @@ requires. This adds a third GDK shell variant, GDK_WAYLAND_SHELL_VARIANT_WEBOS:
     wl_shell configure events are fed through gdk_wayland_window_handle_configure()
   * popups: wl_shell_surface set_transient relative to the parent (no grab; positioned below the anchor rect)
   * everything else xdg-specific (title, maximize, move/resize drags, window menu, ...) is a no-op on a TV
+  * input: GDK postpones wl_seat until wl_data_device_manager exists, which webOS lacks -> on webOS the seats are
+    created without it (no clipboard / DnD, all data-device uses guarded)
+  * size: GtkWindow computes its natural size when shown, after the simulated initial configure -> the fullscreen
+    configure is re-sent from an idle callback after show
 
 usage: make-patch.py <pristine gtk-3.24.x dir> <webos-shell.xml> <output.patch>
 """
@@ -77,6 +81,75 @@ edit("gdk/wayland/gdkdisplay-wayland.c",
      "    }\n"
      "  else\n    {\n      g_warning (\"The Wayland compositor does not provide any supported shell interface, \"")
 
+# seats: on webOS there is no wl_data_device_manager, so seat creation (postponed until it exists) would never
+# happen -> run the postponed seat closures right after choosing the webOS shell
+edit("gdk/wayland/gdkdisplay-wayland.c",
+     "      display_wayland->webos_shell =\n"
+     "        wl_registry_bind (display_wayland->wl_registry, display_wayland->webos_shell_id,\n"
+     "                          &wl_webos_shell_interface, 1);\n"
+     "    }\n",
+     "      display_wayland->webos_shell =\n"
+     "        wl_registry_bind (display_wayland->wl_registry, display_wayland->webos_shell_id,\n"
+     "                          &wl_webos_shell_interface, 1);\n\n"
+     "      /* no wl_data_device_manager on webOS: create the postponed seats without it (no clipboard / DnD) */\n"
+     "      if (!display_wayland->data_device_manager)\n"
+     "        {\n"
+     "          GList *iter = display_wayland->on_has_globals_closures;\n\n"
+     "          while (iter != NULL)\n"
+     "            {\n"
+     "              GList *next = iter->next;\n"
+     "              OnHasGlobalsClosure *closure = iter->data;\n\n"
+     "              if (closure->handler == seat_added_closure_run)\n"
+     "                {\n"
+     "                  closure->handler (display_wayland, closure);\n"
+     "                  g_free (closure);\n"
+     "                  display_wayland->on_has_globals_closures =\n"
+     "                    g_list_delete_link (display_wayland->on_has_globals_closures, iter);\n"
+     "                }\n"
+     "              iter = next;\n"
+     "            }\n"
+     "          wl_display_roundtrip (display_wayland->wl_display);\n"
+     "        }\n"
+     "    }\n")
+D = "gdk/wayland/gdkdevice-wayland.c"
+edit(D, "  seat->data_device =\n    wl_data_device_manager_get_data_device (display_wayland->data_device_manager,\n"
+        "                                            seat->wl_seat);\n"
+        "  seat->drop_context = _gdk_wayland_drop_context_new (display,\n"
+        "                                                      seat->data_device);\n"
+        "  wl_data_device_add_listener (seat->data_device,\n"
+        "                               &data_device_listener, seat);\n",
+     "  if (display_wayland->data_device_manager)   /* absent on webOS */\n"
+     "    {\n"
+     "      seat->data_device =\n        wl_data_device_manager_get_data_device (display_wayland->data_device_manager,\n"
+     "                                                seat->wl_seat);\n"
+     "      seat->drop_context = _gdk_wayland_drop_context_new (display,\n"
+     "                                                          seat->data_device);\n"
+     "      wl_data_device_add_listener (seat->data_device,\n"
+     "                                   &data_device_listener, seat);\n"
+     "    }\n")
+edit(D, "  display_wayland = GDK_WAYLAND_DISPLAY (wayland_seat->display);\n\n"
+        "  wl_data_device_set_selection (wayland_seat->data_device, source,\n",
+     "  display_wayland = GDK_WAYLAND_DISPLAY (wayland_seat->display);\n\n"
+     "  if (!wayland_seat->data_device)   /* no clipboard on webOS */\n"
+     "    return;\n\n"
+     "  wl_data_device_set_selection (wayland_seat->data_device, source,\n")
+edit(D, "  if (seat->master_pointer)\n    gdk_drag_context_set_device (seat->drop_context, seat->master_pointer);\n"
+        "  else if (seat->touch_master)\n",
+     "  if (!seat->drop_context)   /* no data device (webOS) */\n    return;\n\n"
+     "  if (seat->master_pointer)\n    gdk_drag_context_set_device (seat->drop_context, seat->master_pointer);\n"
+     "  else if (seat->touch_master)\n")
+edit("gdk/wayland/gdkselection-wayland.c",
+     "  else\n    {\n      source = wl_data_device_manager_create_data_source (display_wayland->data_device_manager);\n",
+     "  else if (display_wayland->data_device_manager)   /* absent on webOS */\n"
+     "    {\n      source = wl_data_device_manager_create_data_source (display_wayland->data_device_manager);\n")
+edit("gdk/wayland/gdkdnd-wayland.c",
+     "  GdkWaylandDragContext *context_wayland;\n  GdkDragContext *context;\n  GList *l;\n\n"
+     "  context_wayland = g_object_new (GDK_TYPE_WAYLAND_DRAG_CONTEXT, NULL);\n",
+     "  GdkWaylandDragContext *context_wayland;\n  GdkDragContext *context;\n  GList *l;\n\n"
+     "  if (!GDK_WAYLAND_DISPLAY (gdk_window_get_display (window))->data_device_manager)\n"
+     "    return NULL;   /* no drag and drop without wl_data_device_manager (webOS) */\n\n"
+     "  context_wayland = g_object_new (GDK_TYPE_WAYLAND_DRAG_CONTEXT, NULL);\n")
+
 # ---------------------------------------------------------------- window
 W = "gdk/wayland/gdkwindow-wayland.c"
 edit(W, "    struct zxdg_popup_v6 *zxdg_popup_v6;\n",
@@ -122,10 +195,30 @@ webos_simulate_configure (GdkWindow *window, int width, int height, GdkWindowSta
 {
   GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
 
+  g_debug ("webos: configure %p %dx%d state 0x%x", window, width, height, state);
   impl->pending.state |= state;
   impl->pending.width = width;
   impl->pending.height = height;
   gdk_wayland_window_handle_configure (window, 0);
+}
+
+/* GtkWindow computes its natural size when it is shown - after the simulated initial configure. Re-send the
+ * fullscreen configure once GTK's own resize (GTK_PRIORITY_RESIZE = HIGH_IDLE + 10) has run. */
+static gboolean
+webos_resend_configure_idle (gpointer data)
+{
+  GdkWindow *window = GDK_WINDOW (data);
+
+  if (!GDK_WINDOW_DESTROYED (window) && is_realized_toplevel (window))
+    {
+      int width, height;
+
+      webos_get_output_size (window, &width, &height);
+      webos_simulate_configure (window, width, height,
+                                GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_FOCUSED);
+    }
+  g_object_unref (window);
+  return G_SOURCE_REMOVE;
 }
 
 static void
@@ -240,6 +333,7 @@ create_webos_toplevel_resources (GdkWindow *window)
   wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface, "displayAffinity", "0");
   wl_webos_shell_surface_set_state (impl->display_server.webos_shell_surface,
                                     WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN);
+  g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, webos_resend_configure_idle, g_object_ref (window), NULL);
 }
 
 static void
