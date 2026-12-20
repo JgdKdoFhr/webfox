@@ -1,13 +1,19 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
-  "labels": ["dependencies"],
+  "extends": [
+    "config:recommended"
+  ],
+  "labels": [
+    "dependencies"
+  ],
   "prHourlyLimit": 0,
   "customManagers": [
     {
       "customType": "regex",
       "description": "Upstream versions in deps/versions.env (one '# renovate:' comment per version line)",
-      "managerFilePatterns": ["/^deps/versions\\.env$/"],
+      "managerFilePatterns": [
+        "/^deps/versions\\.env$/"
+      ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: registryUrl=(?<registryUrl>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\n[A-Z0-9_]+=(?<currentValue>\\S+)"
       ],
@@ -17,40 +23,77 @@
   "customDatasources": {
     "firefox-esr": {
       "defaultRegistryUrlTemplate": "https://product-details.mozilla.org/1.0/firefox_versions.json",
-      "transformTemplates": ["{\"releases\": [{\"version\": $replace(FIREFOX_ESR, 'esr', '')}]}"]
+      "transformTemplates": [
+        "{\"releases\": [{\"version\": $replace(FIREFOX_ESR, 'esr', '')}]}"
+      ]
     }
   },
   "packageRules": [
     {
       "description": "GTK: stay on the 3.24 series (webfox patches GDK 3)",
-      "matchDepNames": ["GNOME/gtk"],
+      "matchDepNames": [
+        "GNOME/gtk"
+      ],
       "allowedVersions": "/^3\\.24\\.\\d+$/"
     },
     {
       "description": "gdk-pixbuf >= 2.43 decodes via glycin (sandboxed helpers) - not usable on webOS",
-      "matchDepNames": ["GNOME/gdk-pixbuf"],
+      "matchDepNames": [
+        "GNOME/gdk-pixbuf"
+      ],
       "allowedVersions": "/^2\\.42\\.\\d+$/"
     },
     {
       "description": "Pango 1.90+ is the Pango 2 development line",
-      "matchDepNames": ["GNOME/pango"],
+      "matchDepNames": [
+        "GNOME/pango"
+      ],
       "allowedVersions": "/^1\\.([0-8]?\\d)\\.\\d+$/"
     },
     {
       "description": "GNOME: only stable (even minor) releases",
-      "matchDepNames": ["GNOME/at-spi2-core"],
+      "matchDepNames": [
+        "GNOME/at-spi2-core"
+      ],
       "allowedVersions": "/^\\d+\\.\\d*[02468]\\.\\d+$/"
     },
     {
       "description": "Firefox ESR bumps get their own label; patch regeneration + builds run in CI",
-      "matchDepNames": ["firefox-esr"],
-      "labels": ["dependencies", "firefox"]
+      "matchDepNames": [
+        "firefox-esr"
+      ],
+      "labels": [
+        "dependencies",
+        "firefox"
+      ]
     },
     {
       "description": "Group the GTK stack libraries into one PR",
-      "matchFileNames": ["deps/versions.env"],
-      "matchDepNames": ["!firefox-esr", "!openlgtv/buildroot-nc4"],
+      "matchFileNames": [
+        "deps/versions.env"
+      ],
+      "matchDepNames": [
+        "!firefox-esr",
+        "!openlgtv/buildroot-nc4"
+      ],
       "groupName": "webos gtk stack"
+    },
+    {
+      "description": "Automerge minor/patch updates once all checks (lint, patches, webos-deps build) are green; Renovate waits for the checks itself (no required checks configured on the repo)",
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "webOS toolchain: never automerge (tags are not semver; a new toolchain can change the ABI on the TV, which CI cannot test)",
+      "matchDepNames": [
+        "openlgtv/buildroot-nc4"
+      ],
+      "automerge": false
     }
-  ]
+  ],
+  "platformAutomerge": false
 }
