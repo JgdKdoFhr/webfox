@@ -48,11 +48,11 @@ jobs:
         run: |
           spikes/hello-wayland/build.sh
           spikes/gtk-hello/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: webfox-spikes-${{ github.sha }}
           path: spikes/*/out/*.ipk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: build-logs-${{ github.sha }}
