@@ -1,6 +1,11 @@
-src/
 build/
-toolchain/
-*.tar.*
+.direnv/
+.envrc.local
 *.ipk
+.mozbuild/
 spikes/*/out/
+src/
+*.tar.*
+toolchain/
+.tools/
+spikes/qemu-smoke/out-*
