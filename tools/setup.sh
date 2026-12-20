@@ -28,7 +28,7 @@ fi
 (cd "$ROOT/toolchain/arm-webos-linux-gnueabi_sdk-buildroot" && ./relocate-sdk.sh >/dev/null)
 
 step "qemu-user, xz, unzip, make, m4, bzip2 (Debian packages unpacked into .tools, not installed)"
-(cd "$T/deb" && apt-get download -q qemu-user xz-utils unzip make m4 bzip2 >/dev/null)
+(cd "$T/deb" && apt-get download -q qemu-user xz-utils unzip make m4 bzip2 >/dev/null 2>&1 || true)
 for d in "$T"/deb/*.deb; do dpkg-deb -x "$d" "$T/root"; done
 ln -sf "$T/root/usr/bin/qemu-arm" "$T/bin/qemu-arm"
 ln -sf "$T/root/usr/bin/xz" "$T/bin/xz"
@@ -40,6 +40,8 @@ curl -fsSL https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-un
   | tar -xz -C "$T" --strip-components=1
 mv -f "$T/uv" "$T/uvx" "$T/bin/"
 UV_PYTHON_INSTALL_DIR="$T/python" UV_CACHE_DIR="$T/uv-cache" "$T/bin/uv" python install 3.12 >/dev/null
+
+if [ -n "${SETUP_SKIP_RUST:-}" ]; then step "done (Rust skipped)"; exit 0; fi
 
 step "Rust (rustup in .tools) + armv7 soft-float target"
 export RUSTUP_HOME="$T/rustup" CARGO_HOME="$T/cargo"

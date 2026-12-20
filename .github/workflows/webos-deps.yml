@@ -1,0 +1,59 @@
+name: webos-deps
+# Cross-build the GTK stack for webOS (armv7) with the webOS toolchain, then the spike apps, and attach the IPKs.
+# Runs in a Debian 13 container so package names match the dev setup. No TV libraries here (LG firmware),
+# so target binaries are not executed at build time.
+on:
+  push:
+    branches: [main]
+    paths: [deps/**, patches/**, tools/**, spikes/**, .envrc, .github/workflows/webos-deps.yml]
+  pull_request:
+    paths: [deps/**, patches/**, tools/**, spikes/**, .envrc, .github/workflows/webos-deps.yml]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 120
+    steps:
+      - name: base packages (CI container only; dev machines use project-local tools)
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils patch python3 \
+            clang lld llvm dpkg-dev file >/dev/null
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            toolchain
+            .tools
+          key: tools-${{ hashFiles('deps/versions.env', 'tools/setup.sh', 'tools/setup-cross.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: build/webos-deps-src/*.tar.*
+          key: upstream-${{ hashFiles('deps/versions.env') }}
+          restore-keys: upstream-
+      - name: project-local tools
+        run: |
+          git config --global --add safe.directory "$PWD"
+          [ -x toolchain/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-gcc ] || SETUP_SKIP_RUST=1 tools/setup.sh
+          tools/setup-cross.sh
+      - name: environment (same .envrc as on dev machines)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          direnv allow . && direnv export gha >> "$GITHUB_ENV"
+      - name: GTK stack for webOS
+        run: tools/build-webos-deps.sh
+      - name: spikes (IPKs)
+        run: |
+          spikes/hello-wayland/build.sh
+          spikes/gtk-hello/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webfox-spikes-${{ github.sha }}
+          path: spikes/*/out/*.ipk
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-logs-${{ github.sha }}
+          path: build/logs/

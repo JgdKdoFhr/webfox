@@ -1,0 +1,36 @@
+name: patches
+# Do all patch series still apply to the upstream versions in deps/versions.env?
+# On Renovate PRs, generated patches (patches/*/make-patch.py) are regenerated and committed back to the PR.
+on:
+  push:
+    paths: [deps/**, patches/**, tools/check-patches.sh, .github/workflows/patches.yml]
+  pull_request:
+    paths: [deps/**, patches/**, tools/check-patches.sh, .github/workflows/patches.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+      - uses: actions/cache@v4
+        with:
+          path: build/patch-check/src/*.tar.*
+          key: upstream-${{ hashFiles('deps/versions.env') }}
+          restore-keys: upstream-
+      - name: regenerate patches (Renovate PRs)
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/')
+        run: |
+          tools/check-patches.sh --update || true
+          if ! git diff --quiet -- patches; then
+            git config user.name "webfox-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "patches: regenerate for updated upstream versions"
+            git push
+          fi
+      - name: check
+        run: tools/check-patches.sh

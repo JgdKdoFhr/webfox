@@ -15,20 +15,8 @@ NATIVE=$FXW_ROOT/build/webos-native.ini
 LOGDIR=$FXW_ROOT/build/logs/webos-deps
 mkdir -p "$SRC" "$BLD" "$LOGDIR"
 
-# name|version|url
-COMPONENTS=(
-  "wayland|1.26.0|https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.26.0/downloads/wayland-1.26.0.tar.xz"
-  "wayland-protocols|1.50|https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/1.50/downloads/wayland-protocols-1.50.tar.xz"
-  "pixman|0.46.4|https://www.cairographics.org/releases/pixman-0.46.4.tar.xz"
-  "fribidi|1.0.18|https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz"
-  "harfbuzz|15.2.0|https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz"
-  "cairo|1.18.4|https://www.cairographics.org/releases/cairo-1.18.4.tar.xz"
-  "pango|1.59.0|https://download.gnome.org/sources/pango/1.59/pango-1.59.0.tar.xz"
-  "gdk-pixbuf|2.42.12|https://download.gnome.org/sources/gdk-pixbuf/2.42/gdk-pixbuf-2.42.12.tar.xz"
-  "at-spi2-core|2.62.2|https://download.gnome.org/sources/at-spi2-core/2.62/at-spi2-core-2.62.2.tar.xz"
-  "libepoxy|1.5.10|https://github.com/anholt/libepoxy/archive/refs/tags/1.5.10.tar.gz"
-  "gtk|3.24.52|https://download.gnome.org/sources/gtk/3.24/gtk-3.24.52.tar.xz"
-)
+# shellcheck source=../deps/sources.sh
+. "$FXW_ROOT/deps/sources.sh"
 
 # meson options per component (cross: no docs, tests, introspection, X11)
 opts() {
@@ -82,16 +70,19 @@ Description: Wayland scanner (host tool, unpacked into .tools)
 Version: 1.26.0
 EOF
   # build-machine compiler for code generators inside the cross builds: Mozilla's bootstrapped clang + sysroot
-  local C=$MOZBUILD_STATE_PATH/clang/bin HS=$MOZBUILD_STATE_PATH/sysroot-x86_64-linux-gnu
-  cat > "$NATIVE" <<EOF
-[binaries]
-c = ['$C/clang', '--sysroot=$HS']
-cpp = ['$C/clang++', '--sysroot=$HS']
-ar = '$C/llvm-ar'
-c_ld = 'lld'
-cpp_ld = 'lld'
-pkg-config = 'pkgconf'
-EOF
+  # (dev machines), else the system clang/lld (CI container)
+  local C=${MOZBUILD_STATE_PATH:-/nonexistent}/clang/bin HS=${MOZBUILD_STATE_PATH:-/nonexistent}/sysroot-x86_64-linux-gnu
+  if [ -x "$C/clang" ]; then
+    printf "[binaries]\nc = ['%s', '--sysroot=%s']\ncpp = ['%s', '--sysroot=%s']\nar = '%s'\n" \
+      "$C/clang" "$HS" "$C/clang++" "$HS" "$C/llvm-ar" > "$NATIVE"
+  else
+    printf "[binaries]\nc = 'clang'\ncpp = 'clang++'\nar = 'llvm-ar'\n" > "$NATIVE"
+  fi
+  printf "c_ld = 'lld'\ncpp_ld = 'lld'\npkg-config = 'pkgconf'\n" >> "$NATIVE"
+  # Run target helpers under qemu only when the TV's runtime libs are present (tools/fetch-tvroot.sh). They are
+  # LG firmware and not available in CI; without an exe_wrapper meson just skips running target binaries.
+  local EXE_WRAPPER_LINE=""
+  [ -f "$FXW_ROOT/.tools/tvroot/lib/libc.so.6" ] && EXE_WRAPPER_LINE="exe_wrapper = '$FXW_ROOT/.tools/bin/webos-exe-wrapper'"
   cat > "$CROSS" <<EOF
 [binaries]
 c = '$B-gcc'
@@ -99,7 +90,7 @@ cpp = '$B-g++'
 ar = '$B-ar'
 strip = '$B-strip'
 pkg-config = '$FXW_ROOT/.tools/bin/webos-pkg-config'
-exe_wrapper = '$FXW_ROOT/.tools/bin/webos-exe-wrapper'
+$EXE_WRAPPER_LINE
 wayland-scanner = '$FXW_ROOT/.tools/bin/wayland-scanner'
 
 [built-in options]
@@ -139,9 +130,8 @@ install_into_sysroot() {
 
 build_one() {
   local name=$1 ver=$2 url=$3
-  local tarball=$SRC/${url##*/} dir=$SRC/$name-$ver log=$LOGDIR/$name.log
-  [ -f "$tarball" ] || curl -fsSL -o "$tarball" "$url"
-  [ -d "$dir" ] || { mkdir -p "$dir" && tar -xf "$tarball" -C "$dir" --strip-components=1; }
+  local dir log=$LOGDIR/$name.log
+  dir=$(fetch_source "$SRC" "$name" "$ver" "$url")
   # local patches (patches/<name>/*.patch) applied once
   if [ -d "$FXW_ROOT/patches/$name" ] && [ ! -f "$dir/.patched" ]; then
     for p in "$FXW_ROOT"/patches/"$name"/*.patch; do patch -d "$dir" -p1 < "$p"; done
