@@ -19,7 +19,8 @@ done < all.txt
 # core system packages are never needed from here
 grep -vE '^(libc6|libgcc|debconf|dpkg|perl|init-system|systemd|udev|dbus-system|libpam|adduser|base-files|passwd|login|util-linux|coreutils)' \
   need.txt > need2.txt
-echo shared-mime-info librsvg2-common xkb-data libasound2t64 libasound2-data \
+echo shared-mime-info pulseaudio-utils libpulse0 libegl1 libegl-mesa0 libgl1 libglx-mesa0 libgbm1 \
+  mesa-libgallium libgles2 libglvnd0 libdrm2 librsvg2-common xkb-data libasound2t64 libasound2-data \
   fonts-dejavu-core fonts-liberation fonts-noto-color-emoji | tr ' ' '\n' >> need2.txt
 xargs apt-get download -q < need2.txt >/dev/null 2>&1 || true
 for d in ./*.deb; do dpkg-deb -x "$d" "$G"; done
@@ -50,4 +51,23 @@ cat > "$ROOT/.tools/fontconfig/fonts.conf" <<EOF
   <include ignore_missing="yes">$G/etc/fonts/conf.d</include>
 </fontconfig>
 EOF
+# FFmpeg: ESR 153 loads libavcodec <= 62, current distros ship 63 -> FFmpeg 7.1 (libavcodec 61) from Debian 13,
+# resolved with a private apt index (no sudo, system sources untouched)
+A=$ROOT/.tools/apt-trixie; F=$ROOT/.tools/ffmpeg-compat
+mkdir -p "$A/lists/partial" "$A/cache/archives/partial" "$A/etc" "$A/deb" "$F/root"
+echo "deb [trusted=yes] https://deb.debian.org/debian trixie main" > "$A/etc/sources.list"
+cat > "$A/apt.conf" <<EOC
+Dir::State "$A"; Dir::State::Lists "$A/lists"; Dir::State::status "/var/lib/dpkg/status";
+Dir::Cache "$A/cache"; Dir::Etc::SourceList "$A/etc/sources.list"; Dir::Etc::SourceParts "-";
+Debug::NoLocking "1"; APT::Architecture "amd64";
+EOC
+APT_CONFIG=$A/apt.conf apt-get -q update >/dev/null
+(cd "$A/deb" && APT_CONFIG=$A/apt.conf apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
+   --no-breaks --no-replaces --no-enhances --no-pre-depends libavcodec61 libavutil59 libswresample5 libavformat61 \
+   | grep -E '^[a-z0-9]' | sort -u | while read -r p; do
+       dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || echo "$p"; done \
+   | grep -vE '^(libc6|libgcc|debconf|dpkg|perl|systemd|udev|adduser|base-files)' \
+   | APT_CONFIG=$A/apt.conf xargs apt-get download -q >/dev/null 2>&1 || true
+ for d in ./*.deb; do dpkg-deb -x "$d" "$F/root"; done)
+
 echo "desktop runtime ready: $(du -sh "$G" | cut -f1) in $G"
