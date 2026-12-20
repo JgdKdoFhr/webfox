@@ -1,6 +1,6 @@
 name: webos-deps
 # Cross-build the GTK stack for webOS (armv7) with the webOS toolchain, then the spike apps, and attach the IPKs.
-# Runs in a Debian 13 container so package names match the dev setup. No TV libraries here (LG firmware),
+# Runs in a Debian sid container so tool versions match the (Kali-based) dev setup. No TV libraries here (LG firmware),
 # so target binaries are not executed at build time.
 on:
   push:
@@ -13,7 +13,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: debian:trixie
+    container: debian:sid   # same package versions as the Kali dev setup (Debian 13 has an older wayland-scanner)
     timeout-minutes: 120
     steps:
       - name: base packages (CI container only; dev machines use project-local tools)
