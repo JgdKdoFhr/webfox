@@ -21,7 +21,7 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils patch python3 \
             clang lld llvm dpkg-dev file >/dev/null
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/cache@v6
         with:
           path: |
