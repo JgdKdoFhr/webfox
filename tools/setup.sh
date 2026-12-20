@@ -10,13 +10,13 @@ mkdir -p "$T/bin" "$T/deb" "$HOME/.local/bin"
 step() { printf '\n== %s\n' "$*"; }
 
 step "direnv -> ~/.local/bin"
-if ! command -v direnv >/dev/null 2>&1; then
+if ! command -v direnv >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/direnv" ]; then
   DV=$(curl -fsSL https://api.github.com/repos/direnv/direnv/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
   curl -fsSL -o "$HOME/.local/bin/direnv" "https://github.com/direnv/direnv/releases/download/$DV/direnv.linux-amd64"
   chmod +x "$HOME/.local/bin/direnv"
   echo "add to your shell rc:  eval \"\$(direnv hook bash)\""
 fi
-direnv version
+"$HOME/.local/bin/direnv" version 2>/dev/null || direnv version
 
 step "webOS toolchain (buildroot-nc4, arm-webos-linux-gnueabi)"
 SDK_TAG=${SDK_TAG:-2026.11-webos}
