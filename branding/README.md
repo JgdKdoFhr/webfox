@@ -9,6 +9,7 @@
 | `icon-512x512.png` | 512x512 | high-resolution icon (store listings, Homebrew Channel) |
 | `brand-logo.png` | 1024x1024 | logo with wordmark (README, website) |
 | `emblem-transparent.png` | 738x630 | emblem without background |
+| `social-preview.png` | 1280x640 | GitHub social preview (link previews); source: `social-preview.html` |
 | `emblem.svg` | vector | emblem without background |
 | `icon-tile.svg` | vector | square icon tile on `#0B1622` (source for new icon sizes) |
 | `brand-logo.svg` | vector | logo with wordmark, transparent background, white text: for dark backgrounds only |

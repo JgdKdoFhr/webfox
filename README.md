@@ -1,5 +1,12 @@
 <p align="center"><img src="branding/brand-logo.png" alt="webfox" width="320"></p>
 
+<p align="center">
+  <a href="https://github.com/JgdKdoFhr/webfox/actions/workflows/ci.yml"><img src="https://github.com/JgdKdoFhr/webfox/actions/workflows/ci.yml/badge.svg" alt="checks"></a>
+  <a href="https://github.com/JgdKdoFhr/webfox/actions/workflows/webos-deps.yml"><img src="https://github.com/JgdKdoFhr/webfox/actions/workflows/webos-deps.yml/badge.svg" alt="webOS build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MPL--2.0-blue" alt="License: MPL-2.0"></a>
+  <img src="https://img.shields.io/badge/status-early%20development-orange" alt="Status: early development">
+</p>
+
 # webfox
 
 A real Gecko browser (the engine of Firefox) for LG webOS TVs — with WebExtensions like uBlock Origin and
