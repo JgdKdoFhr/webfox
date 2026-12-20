@@ -23,7 +23,7 @@ dl() {
 }
 (cd "$T/deb-host" && dl pkgconf pkgconf-bin 'libpkgconf7|libpkgconf3' libwayland-bin libglib2.0-bin \
    'libgio-2.0-dev-bin|libglib2.0-dev-bin' libglib2.0-data 'libgdk-pixbuf2.0-bin|libgdk-pixbuf-2.0-bin' gettext \
-   'libglib2.0-0t64|libglib2.0-0' libexpat1 libffi8 'libunistring5|libunistring2' libpcre2-8-0)
+   'libglib2.0-0t64|libglib2.0-0' libexpat1 libffi8 'libunistring5|libunistring2' libpcre2-8-0 libatomic1)
 for d in "$T"/deb-host/*.deb; do dpkg-deb -x "$d" "$H"; done
 HL=$H/usr/lib/x86_64-linux-gnu
 

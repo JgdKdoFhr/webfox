@@ -19,6 +19,8 @@ on:
       - tools/package-webos.sh
       - tools/bundle-libs.py
       - tools/bootstrap-mozbuild.sh
+      - tools/setup.sh
+      - tools/setup-cross.sh
       - branding/**
       - .github/workflows/firefox-webos.yml
   workflow_dispatch:
