@@ -1,3 +1,5 @@
+<p align="center"><img src="branding/brand-logo.png" alt="webfox" width="320"></p>
+
 # webfox
 
 A real Gecko browser (the engine of Firefox) for LG webOS TVs — with WebExtensions like uBlock Origin and

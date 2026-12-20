@@ -44,11 +44,8 @@ for f in "${ELFS[@]}"; do patchelf --force-rpath --set-rpath '$ORIGIN:$ORIGIN/..
 cp "$SYSROOT"/usr/share/glib-2.0/schemas/org.gtk.Settings.*.gschema.xml "$A/share/glib-2.0/schemas/"
 glib-compile-schemas "$A/share/glib-2.0/schemas"
 
-for s in 80 130; do   # webOS app icons: 80x80 (icon), 130x130 (largeIcon)
-  src=$FXW_SRC/browser/branding/unofficial/default128.png
-  [ -f "$FXW_ROOT/ipk/icon-$s.png" ] && src=$FXW_ROOT/ipk/icon-$s.png
-  cp "$src" "$A/icon-$s.png"
-done
+# brand assets (branding/): launcher icons 80x80 / 130x130, splash 1920x1080
+cp "$FXW_ROOT/branding/icon.png" "$FXW_ROOT/branding/largeIcon.png" "$FXW_ROOT/branding/splashBackground.png" "$A/"
 cat > "$A/appinfo.json" <<EOF
 {
   "id": "$APP",
@@ -57,8 +54,12 @@ cat > "$A/appinfo.json" <<EOF
   "type": "native",
   "main": "bin/webfox",
   "title": "webfox",
-  "icon": "icon-80.png",
-  "largeIcon": "icon-130.png",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "splashBackground": "splashBackground.png",
+  "iconColor": "#0B1622",
+  "bgColor": "#0B1622",
+  "resolution": "1920x1080",
   "requiredMemory": 350
 }
 EOF
