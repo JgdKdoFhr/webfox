@@ -9,6 +9,12 @@
 | `icon-512x512.png` | 512x512 | high-resolution icon (store listings, Homebrew Channel) |
 | `brand-logo.png` | 1024x1024 | logo with wordmark (README, website) |
 | `emblem-transparent.png` | 738x630 | emblem without background |
+| `emblem.svg` | vector | emblem without background |
+| `icon-tile.svg` | vector | square icon tile on `#0B1622` (source for new icon sizes) |
+| `brand-logo.svg` | vector | logo with wordmark, transparent background, white text: for dark backgrounds only |
+
+The SVG wordmark is live text (system font), so it renders differently per system; convert it to paths for
+final use.
 
 Theme colour: `#0B1622` (`iconColor`, `bgColor`). `tools/package-webos.sh` copies the webOS files into the IPK.
 

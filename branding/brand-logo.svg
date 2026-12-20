@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 660" width="640" height="660">
+  <g transform="translate(64, 16)">
+    <defs>
+    <clipPath id="tvFrameClip">
+      <rect x="64" y="122" width="384" height="268" rx="44" ry="44"/>
+    </clipPath>
+  </defs>
+
+  <!-- Widescreen TV Frame Outline (segmented geometric ribbons) -->
+  <g clip-path="url(#tvFrameClip)">
+    <!-- Left & Top Teal Bracket -->
+    <path d="M64,122 H212 L188,154 H96 V358 H168 L146,390 H64 Z" fill="#00B89C"/>
+    <!-- Left Lower Cyan Accent -->
+    <polygon points="64,300 96,268 96,358 168,358 146,390 64,390" fill="#1888A8"/>
+    <!-- Top Center Bridge -->
+    <polygon points="196,122 316,122 294,154 218,154" fill="#147C99"/>
+    <!-- Right & Bottom Navy-Teal Bracket -->
+    <path d="M352,122 H448 V390 H304 L326,358 H416 V154 H374 Z" fill="#1B344D"/>
+    <!-- Right Upper Teal Facet -->
+    <polygon points="366,122 448,122 448,214 416,246 416,154 388,154" fill="#1888A8"/>
+  </g>
+
+  <!-- Origami Fox Head (Pure Vector Polygons) -->
+  <g id="origami-fox">
+    <!-- Left Ear -->
+    <polygon points="150,86 136,184 176,220 218,176" fill="#00C4A7"/>
+    <polygon points="150,86 136,184 156,202" fill="#FF6B35"/>
+    <polygon points="156,126 150,186 178,206 184,168" fill="#0F2236"/>
+
+    <!-- Right Ear -->
+    <polygon points="362,86 376,184 336,220 294,176" fill="#00C8F0"/>
+    <polygon points="362,86 376,184 356,202" fill="#FF5A26"/>
+    <polygon points="356,126 362,186 334,206 328,168" fill="#0F2236"/>
+
+    <!-- Forehead Crown Facets -->
+    <polygon points="218,176 256,186 294,176 256,220" fill="#1496B5"/>
+    <polygon points="176,220 218,176 256,220 212,256" fill="#20D3B8"/>
+    <polygon points="336,220 294,176 256,220 300,256" fill="#24D8FF"/>
+    <polygon points="212,256 256,220 300,256 256,294" fill="#00C8F0"/>
+
+    <!-- Upper Cheeks (Coral-Orange) -->
+    <polygon points="136,184 176,220 212,256 176,274 120,308" fill="#FF7B47"/>
+    <polygon points="136,184 120,308 148,252" fill="#F2542D"/>
+    <polygon points="376,184 336,220 300,256 336,274 392,308" fill="#FF7B47"/>
+    <polygon points="376,184 392,308 364,252" fill="#F2542D"/>
+
+    <!-- Eye Sockets & Under-Eye Accents -->
+    <polygon points="176,274 212,256 226,288 188,292" fill="#0B1622"/>
+    <polygon points="336,274 300,256 286,288 324,292" fill="#0B1622"/>
+
+    <polygon points="176,274 188,292 226,288 236,368 206,334" fill="#FF5A26"/>
+    <polygon points="336,274 324,292 286,288 276,368 306,334" fill="#FF5A26"/>
+
+    <!-- Nasal Bridge -->
+    <polygon points="212,256 256,294 236,368 226,288" fill="#1496B5"/>
+    <polygon points="300,256 256,294 276,368 286,288" fill="#1496B5"/>
+    <polygon points="256,294 236,368 276,368" fill="#00C4A7"/>
+
+    <!-- Lower Jaw / Cheek Ruff -->
+    <polygon points="120,308 176,274 206,334 184,358" fill="#1888A8"/>
+    <polygon points="120,308 184,358 214,394 166,356" fill="#00C8F0"/>
+    <polygon points="392,308 336,274 306,334 328,358" fill="#1888A8"/>
+    <polygon points="392,308 328,358 298,394 346,356" fill="#00C8F0"/>
+
+    <!-- Muzzle & Chin -->
+    <polygon points="206,334 236,368 214,394 184,358" fill="#1496B5"/>
+    <polygon points="306,334 276,368 298,394 328,358" fill="#1496B5"/>
+    <polygon points="236,368 276,368 286,396 256,412 226,396" fill="#00C8F0"/>
+    <polygon points="214,394 226,396 256,412 256,428 224,414" fill="#1496B5"/>
+    <polygon points="298,394 286,396 256,412 256,428 288,414" fill="#20D3B8"/>
+
+    <!-- Nose -->
+    <polygon points="238,366 274,366 278,380 256,396 234,380" fill="#0B1622"/>
+  </g>
+  </g>
+
+  <text x="320" y="590" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="86" letter-spacing="-2" fill="#FFFFFF">
+    <tspan font-weight="400">web</tspan><tspan font-weight="800">fox</tspan>
+  </text>
+</svg>
