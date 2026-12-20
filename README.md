@@ -17,7 +17,7 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 |---|---|
 | 32-bit ARM userland (soft-float ABI), glibc 2.24, libraries from ~2016 | cross toolchain + a modern GTK/glib/cairo/pango/harfbuzz stack bundled in the app |
 | The compositor speaks only `wl_shell` + LG's `wl_webos_shell` (no `xdg_shell`) | a GDK patch adding a webOS shell variant |
-| No `wl_subcompositor`, which Firefox's Wayland backend requires | planned: "direct surface" mode in Gecko's widget code |
+| No `wl_subcompositor`, which Firefox's Wayland backend requires | "direct surface" mode in Gecko's widget code (`patches/firefox/`) |
 | Unrooted apps run jailed in Developer Mode | everything is installed via the regular developer app installer |
 | ~350 MB of free RAM on a 2019 TV | lean defaults, memory budget enforced in tests |
 
@@ -28,7 +28,8 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 - [x] Reproducible, project-local dev environment (no system-wide installs) — [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - [x] Desktop test build of Firefox ESR 153 + automated tests (pages, codecs, video, audio, extensions, memory)
 - [x] GTK 3.24 stack cross-built for webOS; GTK window shows on the TV via the webOS shell patch — `spikes/gtk-hello`
-- [ ] Gecko on webOS: direct-surface mode (no subcompositor), first page rendered on the TV
+- [x] First Firefox build for webOS (glibc 2.24 sysroot, softfp Rust, direct-surface mode); it starts on the TV
+- [ ] Gecko on webOS: first page rendered on the TV (currently stops at a startup assertion)
 - [ ] Remote control input, audio, video playback on the TV
 - [ ] WebExtensions on the TV, memory tuning, packaging, releases
 
@@ -45,9 +46,18 @@ tests/run.py                      # automated tests
 tools/build-webos-deps.sh         # GTK stack for webOS (armv7)
 ```
 
+## Community
+
+- Questions and help: [Discussions](../../discussions), see [SUPPORT.md](SUPPORT.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md)
+- Security problems: privately, see [SECURITY.md](SECURITY.md)
+- How AI is used in this project: [AI-DISCLOSURE.md](AI-DISCLOSURE.md)
+
 ## Licenses
 
 - webfox's own code: [MPL-2.0](LICENSE), like Firefox
 - `patches/gtk/`: changes to GTK, LGPL-2.1-or-later (GTK's license)
 - `gdk/wayland/protocol/webos-shell.xml` inside the GTK patch: © LG Electronics, Apache-2.0 (header kept)
+- `patches/firefox/`: changes to Firefox, MPL-2.0
+- `branding/` (logo, icons, splash): [CC0](branding/LICENSE); name and logo use: [TRADEMARKS.md](TRADEMARKS.md)
 - Firefox, GTK and all other upstream sources are downloaded at build time and keep their own licenses

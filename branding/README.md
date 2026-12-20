@@ -18,4 +18,7 @@ final use.
 
 Theme colour: `#0B1622` (`iconColor`, `bgColor`). `tools/package-webos.sh` copies the webOS files into the IPK.
 
+License: [CC0 1.0](LICENSE) (generated with Google Gemini, see [AI-DISCLOSURE.md](../AI-DISCLOSURE.md)). Using the
+name and logo for modified builds: see [TRADEMARKS.md](../TRADEMARKS.md).
+
 webfox is not affiliated with Mozilla; these assets are deliberately distinct from Firefox's trademarks.
