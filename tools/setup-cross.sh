@@ -11,8 +11,19 @@ GL=$T/gtkroot/usr/lib/x86_64-linux-gnu
 mkdir -p "$T/bin" "$T/deb-host" "$H"
 
 echo "== host build tools (.debs unpacked into $H)"
-(cd "$T/deb-host" && apt-get download -q pkgconf pkgconf-bin libpkgconf7 libwayland-bin libglib2.0-bin \
-   libgio-2.0-dev-bin libglib2.0-data libgdk-pixbuf2.0-bin gettext libglib2.0-0t64 >/dev/null 2>&1 || true)
+# one package at a time: names differ between Debian releases ("a|b" = first one that exists)
+dl() {
+  for spec in "$@"; do
+    ok=0
+    for p in $(echo "$spec" | tr '|' ' '); do
+      if apt-get download -q "$p" >/dev/null 2>&1; then ok=1; break; fi
+    done
+    [ $ok = 1 ] || { echo "   ERROR: none of these packages is available: $spec"; exit 1; }
+  done
+}
+(cd "$T/deb-host" && dl pkgconf pkgconf-bin 'libpkgconf7|libpkgconf3' libwayland-bin libglib2.0-bin \
+   'libgio-2.0-dev-bin|libglib2.0-dev-bin' libglib2.0-data 'libgdk-pixbuf2.0-bin|libgdk-pixbuf-2.0-bin' gettext \
+   'libglib2.0-0t64|libglib2.0-0' libexpat1 libffi8 'libunistring5|libunistring2' libpcre2-8-0)
 for d in "$T"/deb-host/*.deb; do dpkg-deb -x "$d" "$H"; done
 HL=$H/usr/lib/x86_64-linux-gnu
 

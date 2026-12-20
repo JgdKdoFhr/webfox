@@ -28,7 +28,8 @@ fi
 (cd "$ROOT/toolchain/arm-webos-linux-gnueabi_sdk-buildroot" && ./relocate-sdk.sh >/dev/null)
 
 step "qemu-user, xz, unzip, make, m4, bzip2 (Debian packages unpacked into .tools, not installed)"
-(cd "$T/deb" && apt-get download -q qemu-user xz-utils unzip make m4 bzip2 >/dev/null 2>&1 || true)
+(cd "$T/deb" && for p in qemu-user xz-utils unzip make m4 bzip2; do
+   apt-get download -q "$p" >/dev/null 2>&1 || { echo "   ERROR: package $p not available"; exit 1; }; done)
 for d in "$T"/deb/*.deb; do dpkg-deb -x "$d" "$T/root"; done
 ln -sf "$T/root/usr/bin/qemu-arm" "$T/bin/qemu-arm"
 ln -sf "$T/root/usr/bin/xz" "$T/bin/xz"
