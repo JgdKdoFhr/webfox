@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 22:08:02 +0100
+Subject: [PATCH 4/4] widget/gtk: accept wl_compositor v3 (no
+ wl_surface.damage_buffer)
+
+webOS's compositor offers wl_compositor v3 only, so Firefox didn't bind it
+and hit the 'missing compositor interface' release assert. Bind v3 too and
+fall back to wl_surface.damage on surfaces without damage_buffer (whole
+surface, as surface coordinates differ from buffer ones under scaling).
+
+diff --git a/widget/gtk/WaylandSurface.cpp b/widget/gtk/WaylandSurface.cpp
+index e2b706a..471c148 100644
+--- a/widget/gtk/WaylandSurface.cpp
++++ b/widget/gtk/WaylandSurface.cpp
+@@ -1304,12 +1304,23 @@ void WaylandSurface::ApplyEGLWindowSize(LayoutDeviceIntSize aEGLWindowSize) {
+   }
+ }
+ 
++// wl_surface.damage_buffer needs wl_compositor v4 (webOS has v3). wl_surface.damage
++// takes surface coordinates, so without it we damage the whole surface.
++static bool HasDamageBuffer(wl_surface* aSurface) {
++  return wl_proxy_get_version((struct wl_proxy*)aSurface) >=
++         WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION;
++}
++
+ void WaylandSurface::InvalidateRegionLocked(
+     const WaylandSurfaceLock& aProofOfLock,
+     const gfx::IntRegion& aInvalidRegion) {
+   MOZ_DIAGNOSTIC_ASSERT(&aProofOfLock == mSurfaceLock);
+   MOZ_DIAGNOSTIC_ASSERT(mSurface);
+ 
++  if (!HasDamageBuffer(mSurface)) {
++    InvalidateLocked(aProofOfLock);
++    return;
++  }
+   for (auto iter = aInvalidRegion.RectIter(); !iter.Done(); iter.Next()) {
+     gfx::IntRect r = iter.Get();
+     wl_surface_damage_buffer(mSurface, r.x, r.y, r.width, r.height);
+@@ -1319,7 +1330,11 @@ void WaylandSurface::InvalidateRegionLocked(
+ 
+ void WaylandSurface::InvalidateLocked(const WaylandSurfaceLock& aProofOfLock) {
+   MOZ_DIAGNOSTIC_ASSERT(&aProofOfLock == mSurfaceLock);
+-  wl_surface_damage_buffer(mSurface, 0, 0, INT32_MAX, INT32_MAX);
++  if (HasDamageBuffer(mSurface)) {
++    wl_surface_damage_buffer(mSurface, 0, 0, INT32_MAX, INT32_MAX);
++  } else {
++    wl_surface_damage(mSurface, 0, 0, INT32_MAX, INT32_MAX);
++  }
+   mSurfaceNeedsCommit = true;
+ }
+ 
+diff --git a/widget/gtk/nsWaylandDisplay.cpp b/widget/gtk/nsWaylandDisplay.cpp
+index 54100ff..c385227 100644
+--- a/widget/gtk/nsWaylandDisplay.cpp
++++ b/widget/gtk/nsWaylandDisplay.cpp
+@@ -820,11 +820,11 @@ static void global_registry_handler(void* data, wl_registry* registry,
+     auto* pointer_constraints = WaylandRegistryBind<zwp_pointer_constraints_v1>(
+         registry, id, &zwp_pointer_constraints_v1_interface, 1);
+     display->SetPointerConstraints(pointer_constraints);
+-  } else if (iface.EqualsLiteral("wl_compositor") &&
+-             version >= WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION) {
++  } else if (iface.EqualsLiteral("wl_compositor") && version >= 3) {
++    // v3 (webOS) lacks wl_surface.damage_buffer, see WaylandSurface.
+     auto* compositor = WaylandRegistryBind<wl_compositor>(
+         registry, id, &wl_compositor_interface,
+-        WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION);
++        std::min<uint32_t>(version, WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION));
+     display->SetCompositor(compositor);
+   } else if (iface.EqualsLiteral("wl_subcompositor")) {
+     auto* subcompositor = WaylandRegistryBind<wl_subcompositor>(

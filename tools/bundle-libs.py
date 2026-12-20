@@ -2,7 +2,8 @@
 """Copy every shared library an ELF needs (recursively) from the cross sysroot into an app's lib/ dir,
 except libraries that must come from the TV itself.
 
-usage: bundle-libs.py <sysroot> <dest lib dir> <elf> [<elf> ...]
+usage: bundle-libs.py [--have <dir>] <sysroot> <dest lib dir> <elf> [<elf> ...]
+  --have <dir>: libraries already shipped in <dir> (e.g. Firefox's own libxul, NSS) are not copied
 
 Never bundled (from the TV): glibc parts, the GPU driver (EGL/GLES, Mali) and LG's libwayland-egl
 (its ABI must match the Mali driver). Everything else - including newer glib, wayland-client, libstdc++ -
@@ -17,7 +18,12 @@ import sys
 FROM_TV = re.compile(r"^(ld-linux.*|libc\.so.*|libm\.so.*|libpthread\.so.*|libdl\.so.*|librt\.so.*|libutil\.so.*|"
                      r"libresolv\.so.*|libnss_.*|libgcc_s\.so.*|libEGL.*|libGLES.*|libmali.*|libwayland-egl\.so.*)$")
 
-sysroot, dest, *elfs = sys.argv[1:]
+args = sys.argv[1:]
+have = set()
+if args[:1] == ["--have"]:
+    have = set(os.listdir(args[1]))
+    args = args[2:]
+sysroot, dest, *elfs = args
 readelf = os.path.join(os.environ["WEBOS_SDK"], "bin", os.environ["WEBOS_TRIPLE"] + "-readelf")
 search = [os.path.join(sysroot, d) for d in ("usr/lib", "lib")]
 os.makedirs(dest, exist_ok=True)
@@ -39,7 +45,7 @@ def find(name):
 seen, missing, todo = set(), set(), list(elfs)
 while todo:
     for lib in needed(todo.pop()):
-        if lib in seen or FROM_TV.match(lib):
+        if lib in seen or lib in have or FROM_TV.match(lib):
             continue
         seen.add(lib)
         p = find(lib)

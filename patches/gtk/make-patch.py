@@ -12,6 +12,7 @@ requires. This adds a third GDK shell variant, GDK_WAYLAND_SHELL_VARIANT_WEBOS:
     created without it (no clipboard / DnD, all data-device uses guarded)
   * size: GtkWindow computes its natural size when shown, after the simulated initial configure -> the fullscreen
     configure is re-sent from an idle callback after show
+  * external surfaces: an application (webfox) can take over a toplevel's wl_surface and render to it directly
 
 usage: make-patch.py <pristine gtk-3.24.x dir> <webos-shell.xml> <output.patch>
 """
@@ -420,6 +421,42 @@ edit(W, "      if (impl->display_server.zxdg_surface_v6)\n        {\n          z
      "            impl->initial_configure_received = FALSE;\n"
      "        }\n"
      "      if (impl->display_server.zxdg_surface_v6)\n        {\n          zxdg_surface_v6_destroy")
+
+# external surfaces (webfox on webOS): without wl_subcompositor Firefox renders directly to the toplevel's
+# wl_surface. A window flagged with the object data "gdk-wayland-external-surface" gets no SHM buffers from GDK
+# (like the EGL case: 1x1 image surface), keeps its wl_surface across hide/show (only the buffer is detached) and
+# on destroy leaves the wl_surface to the application, which destroys it.
+edit(W, "static void\ngdk_wayland_window_ensure_cairo_surface (GdkWindow *window)\n{\n"
+        "  GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);\n\n"
+        "  /* If we are drawing using OpenGL then we only need a logical 1x1 surface. */\n"
+        "  if (impl->display_server.egl_window)\n",
+     "static gboolean\nis_external_surface (GdkWindow *window)\n{\n"
+     "  return g_object_get_data (G_OBJECT (window), \"gdk-wayland-external-surface\") != NULL;\n}\n\n"
+     "static void\ngdk_wayland_window_ensure_cairo_surface (GdkWindow *window)\n{\n"
+     "  GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);\n\n"
+     "  /* If we are drawing using OpenGL (or the application draws to the surface itself) then we only need a\n"
+     "   * logical 1x1 surface. */\n"
+     "  if (impl->display_server.egl_window || is_external_surface (window))\n")
+edit(W, "      wl_surface_destroy (impl->display_server.wl_surface);\n"
+        "      impl->display_server.wl_surface = NULL;\n"
+        "      g_clear_pointer (&impl->surface_callback, wl_callback_destroy);\n",
+     "      if (is_external_surface (window))\n"
+     "        {\n"
+     "          /* owned by the application: keep it for the next show, only unmap it */\n"
+     "          wl_surface_attach (impl->display_server.wl_surface, NULL, 0, 0);\n"
+     "          wl_surface_commit (impl->display_server.wl_surface);\n"
+     "        }\n"
+     "      else\n"
+     "        {\n"
+     "          wl_surface_destroy (impl->display_server.wl_surface);\n"
+     "          impl->display_server.wl_surface = NULL;\n"
+     "        }\n"
+     "      g_clear_pointer (&impl->surface_callback, wl_callback_destroy);\n")
+edit(W, "  g_return_if_fail (!foreign_destroy);\n\n  gdk_wayland_window_hide_surface (window);\n}\n",
+     "  g_return_if_fail (!foreign_destroy);\n\n  gdk_wayland_window_hide_surface (window);\n\n"
+     "  /* the application destroys an external wl_surface itself */\n"
+     "  if (is_external_surface (window))\n"
+     "    GDK_WINDOW_IMPL_WAYLAND (window->impl)->display_server.wl_surface = NULL;\n}\n")
 
 # ---------------------------------------------------------------- diff
 lines = []

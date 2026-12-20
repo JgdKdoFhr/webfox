@@ -42,6 +42,54 @@ make_sysroot() {
   cp -a "$WEBOS_SYSROOT" "$SYSROOT"
 }
 
+# The SDK sysroot has glibc 2.12 + Linux 3.10 headers; Firefox needs glibc >= 2.17. The TV runs glibc 2.24 and
+# Linux 4.4 -> replace the sysroot's C library with Debian 9's glibc 2.24 (armel = soft-float EABI, call-compatible
+# with softfp) and its Linux 4.9 UAPI headers. Debian's multiarch paths are flattened into the SDK layout.
+LIBC_DEBS=(
+  "g/glibc/libc6_2.24-11+deb9u4_armel.deb 601950cfcf0e9f705d9a2bff65351dd6e86759cb6573d5ca6ba6cbe98ffaf5d8"
+  "g/glibc/libc6-dev_2.24-11+deb9u4_armel.deb cd747f52bf0e39a7fd4f7e41508239c779079c40bc39a466372f5bba10c0933f"
+  "l/linux/linux-libc-dev_4.9.228-1_armel.deb c2200708e1f31ee6362293bdfafc58938340b0b415a3aaf6aa50c4aaa4d2293a"
+)
+upgrade_libc() {
+  [ -f "$SYSROOT/.glibc-2.24" ] && return
+  echo "== glibc 2.24 + Linux 4.9 headers into the sysroot"
+  local dl=$FXW_ROOT/build/downloads x=$FXW_ROOT/build/libc-debs M=arm-linux-gnueabi entry path sum deb f
+  mkdir -p "$dl"; rm -rf "$x"; mkdir -p "$x"
+  for entry in "${LIBC_DEBS[@]}"; do
+    read -r path sum <<<"$entry"
+    deb=$dl/$(basename "$path")
+    [ -f "$deb" ] || curl -fsSL --retry 3 -o "$deb" "https://archive.debian.org/debian/pool/main/$path"
+    echo "$sum  $deb" | sha256sum -c --quiet
+    local AR=$WEBOS_SDK/bin/$WEBOS_TRIPLE-ar
+    (cd "$x" && "$AR" p "$deb" "$("$AR" t "$deb" | grep '^data.tar')" | tar -x --xz)
+  done
+  # old glibc 2.12: shared libs, static libs, crt files, linker scripts; old kernel headers
+  rm -f "$SYSROOT"/lib/*-2.12*.so "$SYSROOT"/usr/lib/{crt1.o,crti.o,crtn.o,Mcrt1.o,Scrt1.o,gcrt1.o}
+  for f in ld-linux.so.3 libBrokenLocale libanl libc libcidn libcrypt libdl libm libnsl libnss_compat libnss_dns \
+           libnss_files libnss_hesiod libnss_nis libnss_nisplus libpthread libresolv librt libthread_db libutil; do
+    rm -f "$SYSROOT/lib/$f".so* "$SYSROOT/lib/$f"-*.so "$SYSROOT/usr/lib/$f".so "$SYSROOT/usr/lib/$f".a \
+          "$SYSROOT/usr/lib/$f"_nonshared.a "$SYSROOT/usr/lib/$f"_pic.a
+  done
+  rm -rf "$SYSROOT"/usr/include/{linux,asm,asm-generic,mtd,rdma,scsi,sound,video,xen,drm,misc}
+  cp -a "$x/lib/$M/." "$SYSROOT/lib/"
+  cp -a "$x/usr/lib/$M/." "$SYSROOT/usr/lib/"
+  cp -a "$x/usr/include/$M/." "$SYSROOT/usr/include/"
+  rm -rf "$x/usr/include/$M"
+  cp -a "$x/usr/include/." "$SYSROOT/usr/include/"
+  # absolute multiarch symlinks (/lib/arm-linux-gnueabi/libm.so.6) -> relative into the flat layout
+  find "$SYSROOT/usr/lib" "$SYSROOT/lib" -maxdepth 1 -type l -lname "/lib/$M/*" | while read -r f; do
+    ln -sf "../../lib/$(basename "$(readlink "$f")")" "$f"
+  done
+  # linker scripts (libc.so, libpthread.so): drop the multiarch directories
+  for f in "$SYSROOT"/usr/lib/lib*.so; do
+    if [ -f "$f" ] && [ ! -L "$f" ] && head -c 200 "$f" | grep -q "GNU ld script"; then
+      sed -i "s|/lib/$M/|/lib/|g; s|/usr/lib/$M/|/usr/lib/|g" "$f"
+    fi
+  done
+  rm -rf "$x"
+  touch "$SYSROOT/.glibc-2.24"
+}
+
 make_cross() {
   local B=$WEBOS_SDK/bin/$WEBOS_TRIPLE
   cat > "$FXW_ROOT/.tools/bin/webos-pkg-config" <<EOF
@@ -160,6 +208,7 @@ build_one() {
 }
 
 make_sysroot
+upgrade_libc
 make_cross
 for c in "${COMPONENTS[@]}"; do
   IFS='|' read -r name ver url <<<"$c"

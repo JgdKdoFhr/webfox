@@ -1,0 +1,210 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 21:23:26 +0100
+Subject: [PATCH 2/4] widget/gtk: render directly to Gtk+ toplevel surfaces
+ without wl_subcompositor
+
+webOS's compositor (LSM) has no wl_subcompositor, so a WaylandSurface can't
+be mapped as subsurface of the Gtk+ toplevel. In that case MozContainer hands
+the toplevel's wl_surface to its WaylandSurface (AdoptGdkSurface()), which
+then renders to it directly. The GdkWindow is flagged with
+"gdk-wayland-external-surface": a patched GDK (webfox's GTK patch) attaches
+no SHM buffers of its own, keeps the wl_surface across hide/show and leaves
+its destruction to us.
+
+The missing subcompositor is no longer fatal, and the WebRender native
+compositor (which needs subsurfaces) is disabled without it.
+
+diff --git a/gfx/thebes/gfxPlatformGtk.cpp b/gfx/thebes/gfxPlatformGtk.cpp
+index 4cf3991..5222ee0 100644
+--- a/gfx/thebes/gfxPlatformGtk.cpp
++++ b/gfx/thebes/gfxPlatformGtk.cpp
+@@ -305,6 +305,10 @@ void gfxPlatformGtk::InitWebRenderConfig() {
+       feature.ForceDisable(FeatureStatus::Unavailable,
+                            "Requires wp_viewporter protocol support",
+                            "FEATURE_FAILURE_REQUIRES_WPVIEWPORTER"_ns);
++    } else if (!widget::WaylandDisplayGet()->GetSubcompositor()) {
++      feature.ForceDisable(FeatureStatus::Unavailable,
++                           "Requires wl_subcompositor protocol support",
++                           "FEATURE_FAILURE_REQUIRES_WL_SUBCOMPOSITOR"_ns);
+     }
+   }
+ #else  // MOZ_WAYLAND
+diff --git a/widget/gtk/MozContainer.cpp b/widget/gtk/MozContainer.cpp
+index 699a376..8c0edeb 100644
+--- a/widget/gtk/MozContainer.cpp
++++ b/widget/gtk/MozContainer.cpp
+@@ -198,6 +198,12 @@ void moz_container_realize(GtkWidget* widget) {
+   gtk_widget_set_window(widget, window);
+ 
+   MOZ_DIAGNOSTIC_ASSERT(w);
++#ifdef MOZ_WAYLAND
++  if (mozilla::widget::GdkIsWaylandDisplay() &&
++      mozilla::widget::WaylandSurface::IsDirectSurfaceMode()) {
++    MOZ_WL_SURFACE(container)->AdoptGdkSurface(gdk_window_get_toplevel(window));
++  }
++#endif
+   w->SetGdkWindow(window);
+ }
+ 
+diff --git a/widget/gtk/WaylandSurface.cpp b/widget/gtk/WaylandSurface.cpp
+index 67baf3e..e2b706a 100644
+--- a/widget/gtk/WaylandSurface.cpp
++++ b/widget/gtk/WaylandSurface.cpp
+@@ -110,6 +110,37 @@ void WaylandSurface::Init(RefPtr<WaylandSurface> aRootLayer) {
+   }
+ }
+ 
++bool WaylandSurface::IsDirectSurfaceMode() {
++  return !WaylandDisplayGet()->GetSubcompositor();
++}
++
++void WaylandSurface::AdoptGdkSurface(GdkWindow* aToplevel) {
++  WaylandSurfaceLock lock(this, /* aSkipCommit */ true);
++  wl_surface* gdkSurface = gdk_wayland_window_get_wl_surface(aToplevel);
++  if (!gdkSurface || gdkSurface == mSurface) {
++    return;
++  }
++  MOZ_RELEASE_ASSERT(!mIsDirectSurface, "GdkWindow surface changed?");
++  MOZ_RELEASE_ASSERT(!mIsMapped && !mEGLWindow,
++                     "Can't switch wl_surface of mapped WaylandSurface!");
++  LOGWAYLAND("WaylandSurface::AdoptGdkSurface() wl_surface %p ID %d",
++             (void*)gdkSurface, wl_proxy_get_id((struct wl_proxy*)gdkSurface));
++
++  // GDK keeps this wl_surface across hide/show, doesn't attach its own
++  // buffers to it and leaves its destruction to us.
++  g_object_set_data(G_OBJECT(aToplevel), "gdk-wayland-external-surface",
++                    GINT_TO_POINTER(1));
++
++  MozClearPointer(mViewport, wp_viewport_destroy);
++  MozClearPointer(mSurface, wl_surface_destroy);
++  mSurface = gdkSurface;
++  mIsDirectSurface = true;
++  if (WaylandDisplayGet()->GetViewporter()) {
++    mViewport = wp_viewporter_get_viewport(WaylandDisplayGet()->GetViewporter(),
++                                           mSurface);
++  }
++}
++
+ WaylandSurface::~WaylandSurface() {
+   LOGWAYLAND("WaylandSurface::~WaylandSurface()");
+ 
+@@ -443,21 +474,30 @@ bool WaylandSurface::MapLocked(const WaylandSurfaceLock& aProofOfLock,
+   mBufferAttached = false;
+   mLatestAttachedBuffer = 0;
+ 
+-  mSubsurface = wl_subcompositor_get_subsurface(
+-      WaylandDisplayGet()->GetSubcompositor(), mSurface, mParentSurface);
+-  if (!mSubsurface) {
+-    LOGWAYLAND("    Failed - can't create sub-surface!");
+-    return false;
+-  }
++  if (mIsDirectSurface) {
++    LOGWAYLAND(" direct surface, no subsurface");
++    mSubsurfaceDesync = true;
++  } else {
++    if (!WaylandDisplayGet()->GetSubcompositor()) {
++      LOGWAYLAND("    Failed - missing wl_subcompositor!");
++      return false;
++    }
++    mSubsurface = wl_subcompositor_get_subsurface(
++        WaylandDisplayGet()->GetSubcompositor(), mSurface, mParentSurface);
++    if (!mSubsurface) {
++      LOGWAYLAND("    Failed - can't create sub-surface!");
++      return false;
++    }
+ 
+-  mSubsurfaceDesync = aSubsurfaceDesync;
+-  if (aSubsurfaceDesync) {
+-    wl_subsurface_set_desync(mSubsurface);
++    mSubsurfaceDesync = aSubsurfaceDesync;
++    if (aSubsurfaceDesync) {
++      wl_subsurface_set_desync(mSubsurface);
++    }
++    wl_subsurface_set_position(mSubsurface, mSubsurfacePosition.x,
++                               mSubsurfacePosition.y);
++    LOGWAYLAND(" subsurface position [%d,%d]", (int)mSubsurfacePosition.x,
++               (int)mSubsurfacePosition.y);
+   }
+-  wl_subsurface_set_position(mSubsurface, mSubsurfacePosition.x,
+-                             mSubsurfacePosition.y);
+-  LOGWAYLAND(" subsurface position [%d,%d]", (int)mSubsurfacePosition.x,
+-             (int)mSubsurfacePosition.y);
+ 
+   MOZ_DIAGNOSTIC_ASSERT(!mVisibleFrameCallback);
+   static const struct wl_callback_listener listener{
+@@ -638,6 +678,10 @@ void WaylandSurface::MoveLocked(const WaylandSurfaceLock& aProofOfLock,
+   if (mSubsurfacePosition == aPosition) {
+     return;
+   }
++  if (mIsDirectSurface) {
++    mSubsurfacePosition = aPosition;
++    return;
++  }
+ 
+   MOZ_DIAGNOSTIC_ASSERT(mSubsurface);
+   LOGWAYLAND("WaylandSurface::MoveLocked() unscaled [%d,%d]", (int)aPosition.x,
+@@ -652,6 +696,10 @@ void WaylandSurface::MoveLocked(const WaylandSurfaceLock& aProofOfLock,
+ bool WaylandSurface::DisableUserInputLocked(
+     const WaylandSurfaceLock& aProofOfLock) {
+   MOZ_DIAGNOSTIC_ASSERT(&aProofOfLock == mSurfaceLock);
++  if (mIsDirectSurface) {
++    // Input goes to this very surface, Gtk+ receives it as before.
++    return true;
++  }
+   wl_region* region =
+       wl_compositor_create_region(WaylandDisplayGet()->GetCompositor());
+   wl_surface_set_input_region(mSurface, region);
+@@ -1394,7 +1442,9 @@ void WaylandSurface::PlaceAboveLocked(const WaylandSurfaceLock& aProofOfLock,
+   LOGVERBOSE("WaylandSurface::PlaceAboveLocked() aLowerSurface [%p]",
+              aLowerSurfaceLock.GetWaylandSurface());
+   MOZ_DIAGNOSTIC_ASSERT(&aProofOfLock == mSurfaceLock);
+-  MOZ_DIAGNOSTIC_ASSERT(mSubsurface);
++  if (!mSubsurface) {
++    return;
++  }
+ 
+   // WaylandSurface is reffed by WaylandSurfaceLock
+   WaylandSurface* lowerSurface = aLowerSurfaceLock.GetWaylandSurface();
+diff --git a/widget/gtk/WaylandSurface.h b/widget/gtk/WaylandSurface.h
+index 05b6924..c7b05f4 100644
+--- a/widget/gtk/WaylandSurface.h
++++ b/widget/gtk/WaylandSurface.h
+@@ -38,6 +38,12 @@ class WaylandSurface final {
+   // rendering.
+   void Init(RefPtr<WaylandSurface> aRootLayer = nullptr);
+ 
++  // Without wl_subcompositor (webOS) we can't map our own wl_surface as a
++  // subsurface. Instead we render directly to the wl_surface of the toplevel
++  // GdkWindow, which GDK hands over to us (see AdoptGdkSurface()).
++  static bool IsDirectSurfaceMode();
++  void AdoptGdkSurface(GdkWindow* aToplevel);
++
+ #ifdef MOZ_LOGGING
+   nsAutoCString GetDebugTag() const;
+   void* GetLoggingWidget() const { return mLoggingWidget; };
+@@ -443,6 +449,7 @@ class WaylandSurface final {
+ 
+   // wl_surface setup/states
+   wl_surface* mSurface = nullptr;
++  bool mIsDirectSurface = false;
+   mozilla::Atomic<bool, mozilla::Relaxed> mSurfaceNeedsCommit{false};
+   bool mCommitAllowed = true;
+ 
+diff --git a/widget/gtk/nsWaylandDisplay.cpp b/widget/gtk/nsWaylandDisplay.cpp
+index 2e90d2f..54100ff 100644
+--- a/widget/gtk/nsWaylandDisplay.cpp
++++ b/widget/gtk/nsWaylandDisplay.cpp
+@@ -1311,8 +1311,10 @@ void nsWaylandDisplay::Init() {
+   // we can't continue.
+   MOZ_RELEASE_ASSERT(GetShm(), "We're missing shm interface!");
+   MOZ_RELEASE_ASSERT(GetCompositor(), "We're missing compositor interface!");
+-  MOZ_RELEASE_ASSERT(GetSubcompositor(),
+-                     "We're missing subcompositor interface!");
++  if (!GetSubcompositor()) {
++    // webOS: WaylandSurface renders directly to Gtk+ toplevel surfaces.
++    NS_WARNING("Missing subcompositor interface, using direct surfaces!");
++  }
+   if (!GetViewporter()) {
+     NS_WARNING("Missing viewporter wayland protocol!");
+   }

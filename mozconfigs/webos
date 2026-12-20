@@ -1,0 +1,49 @@
+# webOS TV build (armv7, softfp, glibc >= 2.24): cross-compiled with Mozilla's clang against build/webos-sysroot
+# (SDK sysroot + the GTK stack from tools/build-webos-deps.sh). GCC runtime (crt*, libgcc, libstdc++) comes from the
+# webOS toolchain. Usage: tools/build.sh webos
+#
+# Toolchains not provided by the sysroot (clang, rust, node, nasm, cbindgen) are fetched into $MOZBUILD_STATE_PATH.
+ac_add_options --enable-bootstrap
+
+ac_add_options --enable-application=browser
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../../build/obj-webos
+
+ac_add_options --target=arm-webos-linux-gnueabi
+ac_add_options --with-sysroot="$FXW_ROOT/build/webos-sysroot"
+# host tools (built for x86_64) use the sysroot bootstrapped for the desktop build
+ac_add_options --with-host-sysroot="$MOZBUILD_STATE_PATH/sysroot-x86_64-linux-gnu"
+ac_add_options --with-arch=armv7-a
+ac_add_options --with-fpu=neon
+ac_add_options --with-float-abi=softfp
+ac_add_options --with-thumb=yes
+# clang: use the webOS toolchain's GCC installation for crtbegin/libgcc/libstdc++
+# (its directory uses the triple arm-webos-linux-gnueabi, which clang would not guess -> point at it directly)
+WEBOS_GCC_DIR="$(echo "$WEBOS_SDK"/lib/gcc/arm-webos-linux-gnueabi/*)"
+# (part of the compiler command, because some configure checks ignore CFLAGS/CXXFLAGS)
+export CC="$MOZBUILD_STATE_PATH/clang/bin/clang --gcc-install-dir=$WEBOS_GCC_DIR"
+export CXX="$MOZBUILD_STATE_PATH/clang/bin/clang++ --gcc-install-dir=$WEBOS_GCC_DIR"
+# Rust has no softfp Linux target: armv7-unknown-linux-gnueabi is soft-float (no FPU instructions at all, and
+# NEON code like qcms fails in LLVM). Enable VFP/NEON while keeping the soft-float calling convention = softfp,
+# which matches the C/C++ side. (rustc warns that these target features are unstable.)
+export RUSTFLAGS="-C target-feature=-soft-float,+vfp3,+neon"
+export PKG_CONFIG="$FXW_ROOT/.tools/bin/webos-pkg-config"
+
+# Wayland only (webOS has no X11); fullscreen kiosk-style window
+ac_add_options --enable-default-toolkit=cairo-gtk3-wayland-only
+
+# Trademark: a modified build must not use official Firefox branding
+ac_add_options --with-branding=browser/branding/unofficial
+
+# Not available / not needed on a TV
+ac_add_options --disable-crashreporter
+ac_add_options --disable-updater
+ac_add_options --disable-tests
+ac_add_options --disable-debug
+ac_add_options --disable-dbus
+ac_add_options --disable-necko-wifi
+ac_add_options --disable-webrtc
+ac_add_options --enable-optimize=-O2
+ac_add_options --without-wasm-sandboxed-libraries
+ac_add_options --enable-audio-backends=pulseaudio,alsa
+# relrhack (packed relocations, unpacked by injected init code) crashes on the TV (works under qemu) -> off
+ac_add_options --disable-elf-hack

@@ -9,3 +9,4 @@ src/
 toolchain/
 .tools/
 spikes/qemu-smoke/out-*
+__pycache__/
