@@ -25,6 +25,7 @@ jobs:
           python3 -m json.tool renovate.json >/dev/null
       - name: no personal data
         # private IPs, MAC addresses, private keys, home directories, email addresses other than GitHub noreply
+        # (HiDPI image names such as about-logo@2x.png are not addresses)
         run: |
           fail=0
           check() { if git grep -nIE "$2" -- ':!.github/workflows/ci.yml'; then echo "::error::$1"; fail=1; fi; }
@@ -33,7 +34,7 @@ jobs:
           check "private key"         'BEGIN [A-Z ]*PRIVATE KEY|DEVICE_PASSPHRASE='
           check "home directory path" '/home/[a-z0-9_-]+/|/mnt/c/Users/|C:\\Users\\'
           if git grep -nIhoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' -- ':!.github/workflows/ci.yml' \
-               | grep -vE '@users\.noreply\.github\.com$|@example\.(org|com)$'; then
+               | grep -vE '@users\.noreply\.github\.com$|@example\.(org|com)$|@[0-9]x\.(png|svg)$'; then
             echo "::error::email address (only GitHub noreply addresses allowed)"; fail=1
           fi
           exit $fail

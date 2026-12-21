@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:05:21 +0100
+Subject: [PATCH] browser/extensions: do not build the search-detection and
+ ipp-activator add-ons (webOS)
+
+Both are built-in add-ons that only collect telemetry about search engine
+changes (addons-search-detection) or promote a VPN product (ipp-activator).
+Each runs a background page with <all_urls> webRequest listeners, which costs
+memory in the extension process and work on every request on a TV with about
+1 GB for apps. Their metrics.yaml files stay in the tree for the Glean index.
+
+diff --git a/browser/extensions/moz.build b/browser/extensions/moz.build
+index 780cf23..132b4d3 100644
+--- a/browser/extensions/moz.build
++++ b/browser/extensions/moz.build
+@@ -4,10 +4,8 @@
+ 
+ DIRS += [
+     "formautofill",
+-    "ipp-activator",
+     "webcompat",
+     "pictureinpicture",
+-    "search-detection",
+     "newtab",
+ ]
+ 

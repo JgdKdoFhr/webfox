@@ -25,5 +25,6 @@ comes from and who is responsible for it.
 ## Firefox and Mozilla
 
 webfox is not made or endorsed by Mozilla. "Firefox" and the Firefox logos are trademarks of the Mozilla Foundation;
-webfox uses Firefox's unofficial branding in its builds and mentions Firefox only to describe the engine it is based
-on. webOS and LG are trademarks of LG Electronics; webfox is not affiliated with LG.
+webfox builds carry their own name and logo (Firefox source branding `browser/branding/webfox`) and mention Firefox
+only to describe the engine they are based on, except where sites and extensions check for it: the user agent and the
+application name stay Firefox's. webOS and LG are trademarks of LG Electronics; webfox is not affiliated with LG.

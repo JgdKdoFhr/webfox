@@ -26,7 +26,7 @@ body:
     id: what
     attributes:
       label: What did you run?
-      placeholder: "webfox 153.9.0 (IPK from the release) / spikes/gtk-hello at commit abc1234"
+      placeholder: "webfox 0.1.0 (IPK from the release) / spikes/gtk-hello at commit abc1234"
     validations: { required: true }
   - type: dropdown
     id: result

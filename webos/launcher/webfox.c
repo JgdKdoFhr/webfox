@@ -109,6 +109,11 @@ int main(int argc, char **argv) {
   snprintf(p, sizeof p, "%s/config", home);
   mkdirs(p);
   setenv("XDG_CONFIG_HOME", p, 1);
+  /* /tmp is tmpfs (RAM) on the TV: Firefox's temporary files (the media cache of progressive video, memory reports)
+   * go to the data directory on flash instead */
+  snprintf(p, sizeof p, "%s/tmp", home);
+  mkdirs(p);
+  setenv("TMPDIR", p, 1);
 
   if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
   /* No window decorations: Firefox's client-side titlebar re-creates the toplevel GdkWindow (new wl_surface) after
@@ -124,6 +129,9 @@ int main(int argc, char **argv) {
   snprintf(p, sizeof p, "%s/share", base);
   setenv("XDG_DATA_DIRS", p, 1);
   setenv("NO_AT_BRIDGE", "1", 1);
+  /* mozjemalloc: each "f" halves the per-arena cache of freed pages (default 1 MiB), so freed memory goes back to
+   * the system sooner. Content processes inherit it; the debug env file can override it. */
+  setenv("MALLOC_OPTIONS", "ff", 0);
 
   /* on-screen keyboard: GTK IM module "webos" (webos/im-module), registered via a cache file */
   {

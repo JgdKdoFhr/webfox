@@ -28,6 +28,8 @@ Machine-specific settings (TV ssh alias, IPs) go in `.envrc.local` (git-ignored)
 video playback, audio backend, uBlock Origin + Privacy Badger install from AMO, uBlock blocking a tracker, and total
 memory against the TV budget (`--memory-budget`, default 350 MB). Results: `build/test-out/results.json`.
 `tools/fxq.py` queries a running build (gfx, media, addon, js) via Marionette.
+`tools/memguard-test.py` checks the tab limiter, memory watchdog and WebGL menu item (`webos/chrome/`) in a running
+build that has them installed (IPK, or `defaults/pref/autoconfig.js`, `webfox.cfg`, `webfox/` copied into the GRE dir).
 
 ## Three ways to test
 

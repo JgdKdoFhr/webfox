@@ -33,8 +33,8 @@ export PKG_CONFIG="$FXW_ROOT/.tools/bin/webos-pkg-config"
 # Wayland only (webOS has no X11); fullscreen kiosk-style window
 ac_add_options --enable-default-toolkit=cairo-gtk3-wayland-only
 
-# Trademark: a modified build must not use official Firefox branding
-ac_add_options --with-branding=browser/branding/unofficial
+# Trademark: a modified build must not use official Firefox branding; webfox has its own (patches/firefox)
+ac_add_options --with-branding=browser/branding/webfox
 
 # Not available / not needed on a TV
 ac_add_options --disable-crashreporter
@@ -44,6 +44,14 @@ ac_add_options --disable-debug
 ac_add_options --disable-dbus
 ac_add_options --disable-necko-wifi
 ac_add_options --disable-webrtc
+# strip-down (plan phase 3): features the TV cannot use or that the user dropped
+ac_add_options --disable-webspeech
+ac_add_options --disable-synth-speechd
+ac_add_options --disable-jxl
+ac_add_options --disable-negotiateauth
+ac_add_options --disable-parental-controls
+ac_add_options --disable-accessibility
+ac_add_options --disable-printing
 ac_add_options --enable-optimize=-O2
 ac_add_options --without-wasm-sandboxed-libraries
 ac_add_options --enable-audio-backends=pulseaudio,alsa

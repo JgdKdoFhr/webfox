@@ -18,6 +18,8 @@ The SVG wordmark is live text (system font), so it renders differently per syste
 final use.
 
 Theme colour: `#0B1622` (`iconColor`, `bgColor`). `tools/package-webos.sh` copies the webOS files into the IPK.
+The browser's own icons and logos (Firefox branding `browser/branding/webfox` in `patches/firefox/`) are rendered from
+`icon-tile.svg` and `emblem.svg`; its wordmark is DejaVu Sans / DejaVu Sans Bold as outlines.
 
 License: [CC0 1.0](LICENSE) (generated with Google Gemini, see [AI-DISCLOSURE.md](../AI-DISCLOSURE.md)). Using the
 name and logo for modified builds: see [TRADEMARKS.md](../TRADEMARKS.md).
