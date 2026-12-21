@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 11:12:55 +0100
+Subject: [PATCH 5/6] glxtest: make EGL_EXT_device_query optional
+
+Some EGL 1.4 drivers (webOS TVs with Mali) don't provide
+eglQueryDeviceStringEXT/eglQueryDisplayAttribEXT. They are only used to
+detect software rendering and the DRM device; requiring them made the
+whole GL probe fail, which blocklisted all hardware acceleration.
+eglQueryDisplayAttribEXT was also called without a null check.
+
+diff --git a/toolkit/xre/glxtest/glxtest.cpp b/toolkit/xre/glxtest/glxtest.cpp
+index e19f5d7..9bf94f7 100644
+--- a/toolkit/xre/glxtest/glxtest.cpp
++++ b/toolkit/xre/glxtest/glxtest.cpp
+@@ -515,8 +515,11 @@ static bool get_egl_gl_status(EGLDisplay dpy,
+ 
+   log("GLX_TEST: get_egl_gl_status start\n");
+ 
++  // eglQueryDeviceStringEXT/eglQueryDisplayAttribEXT (EGL_EXT_device_query)
++  // are optional: some EGL 1.4 drivers (webOS / Mali) lack them; they are
++  // only used to detect software rendering and the DRM device below.
+   if (!eglChooseConfig || !eglCreateContext || !eglDestroyContext ||
+-      !eglMakeCurrent || !eglQueryDeviceStringEXT) {
++      !eglMakeCurrent) {
+     record_warning("libEGL missing methods for GL test");
+     return false;
+   }
+@@ -616,8 +619,9 @@ static bool get_egl_gl_status(EGLDisplay dpy,
+   }
+ 
+   EGLDeviceEXT device;
+-  if (eglQueryDisplayAttribEXT(dpy, EGL_DEVICE_EXT, (EGLAttrib*)&device) ==
+-      EGL_TRUE) {
++  if (eglQueryDisplayAttribEXT && eglQueryDeviceStringEXT &&
++      eglQueryDisplayAttribEXT(dpy, EGL_DEVICE_EXT, (EGLAttrib*)&device) ==
++          EGL_TRUE) {
+     const char* deviceExtensions =
+         eglQueryDeviceStringEXT(device, EGL_EXTENSIONS);
+     if (deviceExtensions &&

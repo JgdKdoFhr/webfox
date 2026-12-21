@@ -203,6 +203,31 @@ webos_simulate_configure (GdkWindow *window, int width, int height, GdkWindowSta
   gdk_wayland_window_handle_configure (window, 0);
 }
 
+/* The webOS compositor gives the app window keyboard focus without wl_keyboard.enter (remote input arrives via the
+ * pointer, text via LG's text_model), so GDK never emits focus-in - and GTK/Firefox then ignore text input
+ * ("caller isn't focused window"). Synthesize the focus change from the window's webOS state instead. */
+static void
+webos_set_focus (GdkWindow *window, gboolean in)
+{
+  GdkDisplay *display = gdk_window_get_display (window);
+  GdkSeat *seat = gdk_display_get_default_seat (display);
+  gboolean focused = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-focused"));
+  GdkEvent *event;
+
+  if (focused == in || !seat || !gdk_seat_get_keyboard (seat))
+    return;
+  g_object_set_data (G_OBJECT (window), "webos-focused", GINT_TO_POINTER (in));
+  g_debug ("webos: focus %s %p", in ? "in" : "out", window);
+
+  event = gdk_event_new (GDK_FOCUS_CHANGE);
+  event->focus_change.window = g_object_ref (window);
+  event->focus_change.send_event = FALSE;
+  event->focus_change.in = in;
+  gdk_event_set_device (event, gdk_seat_get_keyboard (seat));
+  gdk_event_set_seat (event, seat);
+  _gdk_wayland_display_deliver_event (display, event);
+}
+
 /* GtkWindow computes its natural size when it is shown - after the simulated initial configure. Re-send the
  * fullscreen configure once GTK's own resize (GTK_PRIORITY_RESIZE = HIGH_IDLE + 10) has run. */
 static gboolean
@@ -217,6 +242,7 @@ webos_resend_configure_idle (gpointer data)
       webos_get_output_size (window, &width, &height);
       webos_simulate_configure (window, width, height,
                                 GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_FOCUSED);
+      webos_set_focus (window, TRUE);
     }
   g_object_unref (window);
   return G_SOURCE_REMOVE;
@@ -272,6 +298,7 @@ webos_state_changed (void *data, struct wl_webos_shell_surface *s, uint32_t stat
     }
   webos_get_output_size (window, &width, &height);
   webos_simulate_configure (window, width, height, gstate);
+  webos_set_focus (window, state != WL_WEBOS_SHELL_SURFACE_STATE_MINIMIZED);
 }
 
 static void
@@ -390,12 +417,13 @@ edit(W, "  if (impl->hint == GDK_WINDOW_TYPE_HINT_DIALOG)\n    _gdk_wayland_scre
 
 p = os.path.join(mod, W)
 s = open(p).read()
-# popup creation: insert a webOS branch at the start of the xdg popup creation switch
+# popup creation: insert a webOS branch before the xdg positioner is built (create_dynamic_positioner() only knows
+# the xdg variants and asserts otherwise - every move_to_rect popup, e.g. Firefox's panels, would abort)
 anchor = "gdk_wayland_window_create_xdg_popup (GdkWindow      *window,"
 if anchor not in s:
     sys.exit("popup function anchor not found")
 start = s.index(anchor)
-sw = s.index("  switch (display->shell_variant)", start)
+sw = s.index("  if (impl->position_method == POSITION_METHOD_MOVE_TO_RECT)\n    positioner = create_dynamic_positioner", start)
 s = s[:sw] + ("  if (display->shell_variant == GDK_WAYLAND_SHELL_VARIANT_WEBOS)\n"
               "    {\n"
               "      create_webos_popup_resources (window, parent);\n"

@@ -231,7 +231,7 @@
        return;
      }
  
-@@ -2164,6 +2183,202 @@
+@@ -2164,6 +2183,229 @@
      }
  }
  
@@ -264,6 +264,31 @@
 +  gdk_wayland_window_handle_configure (window, 0);
 +}
 +
++/* The webOS compositor gives the app window keyboard focus without wl_keyboard.enter (remote input arrives via the
++ * pointer, text via LG's text_model), so GDK never emits focus-in - and GTK/Firefox then ignore text input
++ * ("caller isn't focused window"). Synthesize the focus change from the window's webOS state instead. */
++static void
++webos_set_focus (GdkWindow *window, gboolean in)
++{
++  GdkDisplay *display = gdk_window_get_display (window);
++  GdkSeat *seat = gdk_display_get_default_seat (display);
++  gboolean focused = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-focused"));
++  GdkEvent *event;
++
++  if (focused == in || !seat || !gdk_seat_get_keyboard (seat))
++    return;
++  g_object_set_data (G_OBJECT (window), "webos-focused", GINT_TO_POINTER (in));
++  g_debug ("webos: focus %s %p", in ? "in" : "out", window);
++
++  event = gdk_event_new (GDK_FOCUS_CHANGE);
++  event->focus_change.window = g_object_ref (window);
++  event->focus_change.send_event = FALSE;
++  event->focus_change.in = in;
++  gdk_event_set_device (event, gdk_seat_get_keyboard (seat));
++  gdk_event_set_seat (event, seat);
++  _gdk_wayland_display_deliver_event (display, event);
++}
++
 +/* GtkWindow computes its natural size when it is shown - after the simulated initial configure. Re-send the
 + * fullscreen configure once GTK's own resize (GTK_PRIORITY_RESIZE = HIGH_IDLE + 10) has run. */
 +static gboolean
@@ -278,6 +303,7 @@
 +      webos_get_output_size (window, &width, &height);
 +      webos_simulate_configure (window, width, height,
 +                                GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_FOCUSED);
++      webos_set_focus (window, TRUE);
 +    }
 +  g_object_unref (window);
 +  return G_SOURCE_REMOVE;
@@ -333,6 +359,7 @@
 +    }
 +  webos_get_output_size (window, &width, &height);
 +  webos_simulate_configure (window, width, height, gstate);
++  webos_set_focus (window, state != WL_WEBOS_SHELL_SURFACE_STATE_MINIMIZED);
 +}
 +
 +static void
@@ -434,7 +461,7 @@
  static void
  gdk_wayland_window_create_xdg_toplevel (GdkWindow *window)
  {
-@@ -2191,6 +2406,9 @@
+@@ -2191,6 +2433,9 @@
      case GDK_WAYLAND_SHELL_VARIANT_ZXDG_SHELL_V6:
        create_zxdg_toplevel_v6_resources (window);
        break;
@@ -444,7 +471,7 @@
      }
  
    gdk_wayland_window_sync_parent (window, NULL);
-@@ -2228,6 +2446,16 @@
+@@ -2228,6 +2473,16 @@
      _gdk_wayland_screen_add_orphan_dialog (window);
  
    wl_surface_commit (impl->display_server.wl_surface);
@@ -461,10 +488,10 @@
  }
  
  static void
-@@ -3052,6 +3280,12 @@
-     positioner = create_dynamic_positioner (window);
-   else
-     positioner = create_simple_positioner (window, parent);
+@@ -3047,6 +3302,12 @@
+     }
+ 
+   gdk_window_freeze_updates (window);
 +
 +  if (display->shell_variant == GDK_WAYLAND_SHELL_VARIANT_WEBOS)
 +    {
@@ -472,9 +499,9 @@
 +      return;
 +    }
  
-   switch (display->shell_variant)
-     {
-@@ -3514,6 +3748,21 @@
+   if (impl->position_method == POSITION_METHOD_MOVE_TO_RECT)
+     positioner = create_dynamic_positioner (window);
+@@ -3514,6 +3775,21 @@
                window->y = 0;
              }
          }
@@ -496,7 +523,7 @@
        if (impl->display_server.zxdg_surface_v6)
          {
            zxdg_surface_v6_destroy (impl->display_server.zxdg_surface_v6);
-@@ -3554,8 +3803,17 @@
+@@ -3554,8 +3830,17 @@
            impl->display_server.server_decoration = NULL;
          }
  
@@ -516,7 +543,7 @@
        g_clear_pointer (&impl->surface_callback, wl_callback_destroy);
  
        g_slist_free (impl->display_server.outputs);
-@@ -3913,6 +4171,10 @@
+@@ -3913,6 +4198,10 @@
    g_return_if_fail (!foreign_destroy);
  
    gdk_wayland_window_hide_surface (window);

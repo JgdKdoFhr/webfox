@@ -260,6 +260,11 @@ deactivate (GtkIMContextWebos *c)
   text_model_hide_input_panel (c->model);
   if (seat)
     text_model_deactivate (c->model, gdk_wayland_seat_get_wl_seat (seat));
+  /* LG's compositor destroys the text_model when it is deactivated (the protocol has no destructor request);
+   * reusing it on the next focus is a protocol error ("invalid object") that ends the connection. Drop our
+   * proxy too (client-side only) and create a new text_model on the next activation. */
+  text_model_destroy (c->model);
+  c->model = NULL;
   c->active = FALSE;
   set_preedit (c, NULL);
   DBG ("deactivate");

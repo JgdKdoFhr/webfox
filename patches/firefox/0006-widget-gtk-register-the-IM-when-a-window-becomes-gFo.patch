@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 11:46:52 +0100
+Subject: [PATCH 6/6] widget/gtk: register the IM when a window becomes
+ gFocusWindow on activation
+
+OnContainerFocusInEvent() falls back to gFocusWindow = this when the focus
+manager doesn't call SetFocus() during activation (seen on webOS). The IM
+context wasn't told (only SetFocus() calls OnFocusWindow), so it rejected
+all input method commits as coming from an unfocused window - typing with
+an on-screen keyboard did nothing.
+
+diff --git a/widget/gtk/nsWindow.cpp b/widget/gtk/nsWindow.cpp
+index 63a0309..7f696ff 100644
+--- a/widget/gtk/nsWindow.cpp
++++ b/widget/gtk/nsWindow.cpp
+@@ -3207,6 +3207,12 @@ void nsWindow::OnContainerFocusInEvent(GdkEventFocus* aEvent) {
+     // dispatching an activation notification if the widget is already
+     // active.
+     gFocusWindow = this;
++    // Keep the IM in sync with gFocusWindow (SetFocus() would do this).
++    // Otherwise IM commits are dropped as coming from an unfocused window,
++    // e.g. on webOS where SetFocus() isn't called after activation.
++    if (mIMContext) {
++      mIMContext->OnFocusWindow(this);
++    }
+   }
+ 
+   LOG("Events sent from focus in event");

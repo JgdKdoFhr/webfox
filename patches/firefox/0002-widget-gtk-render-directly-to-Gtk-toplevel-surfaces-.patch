@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 21:23:26 +0100
-Subject: [PATCH 2/4] widget/gtk: render directly to Gtk+ toplevel surfaces
+Subject: [PATCH 2/6] widget/gtk: render directly to Gtk+ toplevel surfaces
  without wl_subcompositor
 
 webOS's compositor (LSM) has no wl_subcompositor, so a WaylandSurface can't
