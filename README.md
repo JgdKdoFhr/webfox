@@ -2,7 +2,8 @@
 
 <p align="center">
   <a href="https://github.com/JgdKdoFhr/webfox/actions/workflows/ci.yml"><img src="https://github.com/JgdKdoFhr/webfox/actions/workflows/ci.yml/badge.svg" alt="checks"></a>
-  <a href="https://github.com/JgdKdoFhr/webfox/actions/workflows/webos-deps.yml"><img src="https://github.com/JgdKdoFhr/webfox/actions/workflows/webos-deps.yml/badge.svg" alt="webOS build"></a>
+  <a href="https://github.com/JgdKdoFhr/webfox/actions/workflows/firefox-webos.yml"><img src="https://github.com/JgdKdoFhr/webfox/actions/workflows/firefox-webos.yml/badge.svg" alt="Firefox for webOS"></a>
+  <a href="https://github.com/JgdKdoFhr/webfox/actions/workflows/webos-deps.yml"><img src="https://github.com/JgdKdoFhr/webfox/actions/workflows/webos-deps.yml/badge.svg" alt="GTK stack for webOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MPL--2.0-blue" alt="License: MPL-2.0"></a>
   <img src="https://img.shields.io/badge/status-early%20development-orange" alt="Status: early development">
 </p>
@@ -12,11 +13,25 @@
 A real Gecko browser (the engine of Firefox) for LG webOS TVs — with WebExtensions like uBlock Origin and
 Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 
-> **Status: early development.** Nothing to install for end users yet. The building blocks are being proven
-> one by one on a 2019 LG OLED C9 (webOS 4.5).
+> **Status: early development.** webfox 0.1.0 (based on Firefox ESR 153.9) runs on a 2019 LG OLED C9
+> (webOS TV 4.5, firmware 4.10.x): pages render, menus and popups work, the remote's pointer and the on-screen
+> keyboard work. There is no release for end users yet. Planning happens in the [milestones](../../milestones) and
+> [issues](../../issues).
 
 **webfox** is an unofficial, independent build of Mozilla's Gecko engine. It is not made or endorsed by Mozilla.
-"Firefox" is a trademark of the Mozilla Foundation and is used here only to describe the engine.
+"Firefox" is a trademark of the Mozilla Foundation; see [TRADEMARKS.md](TRADEMARKS.md).
+
+## What webfox does differently
+
+- **Built for the TV's memory:** one web content process, capped caches, at most 5 loaded tabs (the least recently
+  used ones are unloaded and reload when selected) and a watchdog that frees memory when the TV runs low.
+- **Privacy:** no telemetry, studies, AI features or promotions. Security services that protect you (Safe Browsing,
+  certificate revocation, the add-on blocklist, extension updates) stay on and get documented
+  ([M7](../../milestones)).
+- **Its own look:** webfox branding and a dark theme in the webfox colours, legible from the couch; a blank new tab
+  page; a WebGL on/off switch in the menu.
+- **Still Firefox for websites and extensions:** the user agent and the application ID stay Firefox's, so sites and
+  add-ons from addons.mozilla.org treat webfox as Firefox.
 
 ## Why this is hard
 
@@ -25,8 +40,9 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 | 32-bit ARM userland (soft-float ABI), glibc 2.24, libraries from ~2016 | cross toolchain + a modern GTK/glib/cairo/pango/harfbuzz stack bundled in the app |
 | The compositor speaks only `wl_shell` + LG's `wl_webos_shell` (no `xdg_shell`) | a GDK patch adding a webOS shell variant |
 | No `wl_subcompositor`, which Firefox's Wayland backend requires | "direct surface" mode in Gecko's widget code (`patches/firefox/`) |
+| Popups: the compositor stretches every extra surface of an app to full screen, and its surface-group bookkeeping can crash it | popups as full-screen layers drawn at the popup position, attached so the compositor's bug is never hit ([notes](notes/04-popup-layers-lsm.md)) |
 | Unrooted apps run jailed in Developer Mode | everything is installed via the regular developer app installer |
-| ~350 MB of free RAM on a 2019 TV | lean defaults, memory budget enforced in tests |
+| About 0.7–1 GB of RAM for apps, shared with the TV's own services | fewer processes, smaller caches, tab limit and memory watchdog |
 
 ## Progress
 
@@ -35,10 +51,13 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 - [x] Reproducible, project-local dev environment (no system-wide installs) — [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - [x] Desktop test build of Firefox ESR 153 + automated tests (pages, codecs, video, audio, extensions, memory)
 - [x] GTK 3.24 stack cross-built for webOS; GTK window shows on the TV via the webOS shell patch — `spikes/gtk-hello`
-- [x] First Firefox build for webOS (glibc 2.24 sysroot, softfp Rust, direct-surface mode); it starts on the TV
-- [ ] Gecko on webOS: first page rendered on the TV (currently stops at a startup assertion)
-- [ ] Remote control input, audio, video playback on the TV
-- [ ] WebExtensions on the TV, memory tuning, packaging, releases
+- [x] Firefox on the TV: pages, menus and popups, remote pointer, typing with the on-screen keyboard (M4)
+- [x] Memory strip-down: fewer processes, capped caches, tab limit, memory watchdog, slimmer build (M5)
+- [x] webfox branding and theme, version 0.1.0
+- [ ] Faster startup: first paint about 4 s after launch, target about 3 s (M6)
+- [ ] Privacy and security hardening: telemetry and studies removed from the build, connection audit (M7)
+- [ ] Audio and video playback, uBlock Origin and Privacy Badger on the TV
+- [ ] Going public and a first release IPK (M9)
 
 ## Building
 
@@ -48,9 +67,20 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). In short (Debian/Ubuntu-like hos
 tools/setup.sh                    # toolchains and tools into .tools/ (nothing system-wide except direnv)
 direnv allow
 tools/setup-desktop-runtime.sh    # runtime for the desktop test build
+tools/firefox-source.sh sync      # Firefox ESR source with patches/firefox applied
 tools/build.sh desktop            # Firefox ESR desktop build (~15 min on 32 cores)
 tests/run.py                      # automated tests
+
 tools/build-webos-deps.sh         # GTK stack for webOS (armv7)
+tools/build.sh webos              # Firefox for webOS
+tools/package-webos.sh            # IPK in build/ipk/
+```
+
+On a TV in Developer Mode (its ssh alias goes in `.envrc.local`, e.g. `export FXW_TV_SSH=mytv`):
+
+```sh
+tools/tv.sh install build/ipk/org.webfox.browser_0.1.0_arm.ipk
+tools/tv.sh launch org.webfox.browser
 ```
 
 ## Community
@@ -64,7 +94,8 @@ tools/build-webos-deps.sh         # GTK stack for webOS (armv7)
 
 - webfox's own code: [MPL-2.0](LICENSE), like Firefox
 - `patches/gtk/`: changes to GTK, LGPL-2.1-or-later (GTK's license)
-- `gdk/wayland/protocol/webos-shell.xml` inside the GTK patch: © LG Electronics, Apache-2.0 (header kept)
-- `patches/firefox/`: changes to Firefox, MPL-2.0
+- `patches/gtk/webos-shell.xml` and `patches/gtk/webos-surface-group.xml`: © LG Electronics, Apache-2.0 (headers
+  kept); `webos-surface-group.xml` is modified (request order of the TV's compositor), as noted in its header
+- `patches/firefox/`: changes to Firefox, MPL-2.0; the webfox branding images in them come from `branding/`
 - `branding/` (logo, icons, splash): [CC0](branding/LICENSE); name and logo use: [TRADEMARKS.md](TRADEMARKS.md)
 - Firefox, GTK and all other upstream sources are downloaded at build time and keep their own licenses
