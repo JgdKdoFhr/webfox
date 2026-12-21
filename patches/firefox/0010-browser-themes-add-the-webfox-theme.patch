@@ -1,0 +1,247 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 20:21:12 +0100
+Subject: [PATCH] browser/themes: add the webfox theme
+
+A built-in theme in the webfox colours (CC0, webfox repository: branding/),
+shipped like Firefox's own (browser/themes/addons, BuiltInThemeConfig):
+id webfox-theme@webfox, selected through extensions.activeThemeID.
+
+- dark navy frame, toolbar, URL bar, popups and sidebar; cyan for the
+  selected tab outline, focus ring, URL bar focus and selected results;
+  teal tab loading indicator; fox orange only for icons_attention
+- color_scheme "dark": dark toolbar and content colour scheme, also
+  without a dark system theme
+- theme_experiment (as in Alpenglow and the AI window theme): the focus
+  outline colour, and a stylesheet that applies the manifest colours
+  where no theme key exists: new tabs that have not painted yet (tab
+  panel; ntp_background only reaches it with browser.newtabpage.enabled,
+  which webfox turns off), context menus (system menu colours
+  otherwise), hover of tabs, URL bar results and panel items, primary
+  buttons and checkboxes (system accent colour otherwise), status panel,
+  URL bar placeholder (3.2:1 against toolbar_field otherwise, now 5.3:1)
+
+XPIInstall: like an @mozilla.org theme, a selected @webfox theme is
+installed later during startup (BuiltInThemes), so a new profile whose
+default extensions.activeThemeID names it does not enable and select the
+default theme first.
+
+Theme changes need a new version here and in BuiltInThemeConfig: the
+parsed theme is kept in the add-on's startup data.
+
+diff --git a/browser/themes/BuiltInThemeConfig.sys.mjs b/browser/themes/BuiltInThemeConfig.sys.mjs
+index efe7865..d0b4860 100644
+--- a/browser/themes/BuiltInThemeConfig.sys.mjs
++++ b/browser/themes/BuiltInThemeConfig.sys.mjs
+@@ -46,4 +46,11 @@ export const BuiltInThemeConfig = new Map([
+       path: "resource://builtin-themes/alpenglow/",
+     },
+   ],
++  [
++    "webfox-theme@webfox",
++    {
++      version: "1.0.0",
++      path: "resource://builtin-themes/webfox/",
++    },
++  ],
+ ]);
+diff --git a/browser/themes/addons/jar.mn b/browser/themes/addons/jar.mn
+index 83a321f..5091bb9 100644
+--- a/browser/themes/addons/jar.mn
++++ b/browser/themes/addons/jar.mn
+@@ -16,6 +16,11 @@ browser.jar:
+   content/builtin-themes/light/icon.svg            (light/icon.svg)
+   content/builtin-themes/light/manifest.json       (light/manifest.json)
+ 
++  content/builtin-themes/webfox/preview.svg        (webfox/preview.svg)
++  content/builtin-themes/webfox/icon.svg           (webfox/icon.svg)
++  content/builtin-themes/webfox/manifest.json      (webfox/manifest.json)
++  content/builtin-themes/webfox/webfox-theme.css   (webfox/webfox-theme.css)
++
+   content/builtin-themes/aiwindow/manifest.json       (aiwindow/manifest.json)
+   content/builtin-themes/aiwindow/aiwindow-theme.css  (aiwindow/aiwindow-theme.css)
+ 
+diff --git a/browser/themes/addons/webfox/icon.svg b/browser/themes/addons/webfox/icon.svg
+new file mode 100644
+index 0000000..c1757a9
+--- /dev/null
++++ b/browser/themes/addons/webfox/icon.svg
+@@ -0,0 +1,18 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg width="63" height="62" viewBox="0 0 63 62" fill="none" xmlns="http://www.w3.org/2000/svg">
++  <circle cx="31.5" cy="31" r="31" fill="url(#paint0_linear)"/>
++  <path d="M8.5 51.8 L42 18.3 L56.8 18.3 L19 56.1 Z" fill="url(#paint1_linear)"/>
++  <path d="M42 18.3 L56.8 18.3 L52.6 9.4 Z" fill="#FF6B35"/>
++  <defs>
++    <linearGradient id="paint0_linear" x1="44.4829" y1="19" x2="10.4829" y2="53" gradientUnits="userSpaceOnUse">
++      <stop stop-color="#1B344D"/>
++      <stop offset="1" stop-color="#0B1622"/>
++    </linearGradient>
++    <linearGradient id="paint1_linear" x1="10" y1="52" x2="56" y2="18" gradientUnits="userSpaceOnUse">
++      <stop stop-color="#20D3B8"/>
++      <stop offset="1" stop-color="#00C8F0"/>
++    </linearGradient>
++  </defs>
++</svg>
+diff --git a/browser/themes/addons/webfox/manifest.json b/browser/themes/addons/webfox/manifest.json
+new file mode 100644
+index 0000000..fbd0b83
+--- /dev/null
++++ b/browser/themes/addons/webfox/manifest.json
+@@ -0,0 +1,69 @@
++{
++  "manifest_version": 2,
++
++  "browser_specific_settings": {
++    "gecko": {
++      "id": "webfox-theme@webfox"
++    }
++  },
++
++  "name": "webfox",
++  "description": "Dark navy with cyan and teal accents, in the colours of the webfox logo.",
++  "author": "webfox",
++  "version": "1.0.0",
++  "icons": { "32": "icon.svg" },
++
++  "theme": {
++    "properties": {
++      "color_scheme": "dark"
++    },
++    "colors": {
++      "frame": "#0B1622",
++      "frame_inactive": "#0B1622",
++      "tab_background_text": "#B8C9DA",
++      "tab_background_separator": "#2A4A68",
++      "tab_selected": "#16304A",
++      "tab_text": "#FFFFFF",
++      "tab_line": "#00C8F0",
++      "tab_loading": "#20D3B8",
++      "toolbar": "#0F2236",
++      "toolbar_text": "#E8F1F8",
++      "icons": "#D3E3F0",
++      "icons_attention": "#FF7B47",
++      "button_background_hover": "rgba(36, 216, 255, 0.18)",
++      "button_background_active": "rgba(36, 216, 255, 0.32)",
++      "toolbar_top_separator": "transparent",
++      "toolbar_bottom_separator": "#1B344D",
++      "toolbar_vertical_separator": "rgba(159, 179, 200, 0.3)",
++      "toolbar_field": "#0B1622",
++      "toolbar_field_text": "#E8F1F8",
++      "toolbar_field_border": "#1888A8",
++      "toolbar_field_focus": "#0B1622",
++      "toolbar_field_text_focus": "#FFFFFF",
++      "toolbar_field_border_focus": "#00C8F0",
++      "toolbar_field_highlight": "rgba(0, 200, 240, 0.4)",
++      "toolbar_field_highlight_text": "#FFFFFF",
++      "popup": "#0F2236",
++      "popup_text": "#E8F1F8",
++      "popup_border": "#1888A8",
++      "popup_highlight": "#00C8F0",
++      "popup_highlight_text": "#0B1622",
++      "sidebar": "#0F2236",
++      "sidebar_text": "#E8F1F8",
++      "sidebar_border": "#1B344D",
++      "sidebar_highlight": "#00C8F0",
++      "sidebar_highlight_text": "#0B1622",
++      "ntp_background": "#0B1622",
++      "ntp_card_background": "#0F2236",
++      "ntp_text": "#E8F1F8",
++      "focus_outline": "#24D8FF"
++    }
++  },
++
++  "theme_experiment": {
++    "stylesheet": "webfox-theme.css",
++    "colors": {
++      "focus_outline": "--focus-outline-color"
++    }
++  }
++}
+diff --git a/browser/themes/addons/webfox/preview.svg b/browser/themes/addons/webfox/preview.svg
+new file mode 100644
+index 0000000..ad3676f
+--- /dev/null
++++ b/browser/themes/addons/webfox/preview.svg
+@@ -0,0 +1,19 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg width="680" height="92" viewBox="0 0 680 92" fill="none" xmlns="http://www.w3.org/2000/svg">
++  <rect width="680" height="92" fill="#0B1622" />
++  <rect x="28.5" y="5.5" width="165" height="33" rx="4" fill="#16304A" stroke="#00C8F0" />
++  <rect x="51" y="20" width="121" height="4" rx="2" fill="#FFFFFF" />
++  <rect x="221" y="20" width="121" height="4" rx="2" fill="#B8C9DA" />
++  <rect y="44" width="680" height="48" fill="#0F2236" />
++  <circle cx="24" cy="68" r="6.25" stroke="#D3E3F0" stroke-width="1.5" />
++  <circle cx="60" cy="68" r="6.25" stroke="#D3E3F0" stroke-width="1.5" />
++  <line x1="663" y1="73.75" x2="649" y2="73.75" stroke="#D3E3F0" stroke-width="1.5" />
++  <line x1="663" y1="67.75" x2="649" y2="67.75" stroke="#D3E3F0" stroke-width="1.5" />
++  <line x1="663" y1="61.75" x2="649" y2="61.75" stroke="#D3E3F0" stroke-width="1.5" />
++  <rect x="114.5" y="52.5" width="487" height="31" rx="4" fill="#0B1622" stroke="#1888A8" />
++  <circle cx="130" cy="68" r="6.25" stroke="#E8F1F8" stroke-width="1.5" />
++  <rect x="146" y="66" width="308" height="4" rx="2" fill="#E8F1F8" />
++  <circle cx="585" cy="68" r="4" fill="#FF7B47" />
++</svg>
+diff --git a/browser/themes/addons/webfox/webfox-theme.css b/browser/themes/addons/webfox/webfox-theme.css
+new file mode 100644
+index 0000000..c106262
+--- /dev/null
++++ b/browser/themes/addons/webfox/webfox-theme.css
+@@ -0,0 +1,41 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* Applies the manifest colours to parts that have no theme key. */
++
++:root[lwtheme] {
++  /* ntp_background reaches the tab panel only with browser.newtabpage.enabled */
++  --tabpanel-background-color: var(--newtab-background-color);
++  --tab-background-color-hover: var(--toolbarbutton-background-color-hover);
++  --urlbarview-background-color-hover: var(--toolbarbutton-background-color-hover);
++  --button-background-color-ghost-hover: var(--toolbarbutton-background-color-hover);
++  --button-background-color-ghost-active: var(--toolbarbutton-background-color-active);
++  /* primary buttons and checkboxes, otherwise the system accent colour */
++  --color-accent-primary: var(--urlbarview-background-color-selected);
++  --button-text-color-primary: var(--urlbarview-text-color-selected);
++}
++
++/* Context menus use the system menu colours otherwise. */
++menupopup:not([type="arrow"]) {
++  --panel-background-color: inherit;
++  --panel-text-color: inherit;
++  --panel-border-color: inherit;
++}
++
++:is(menu, menuitem):where([_moz-menuactive]:not([disabled])) {
++  background-color: var(--urlbarview-background-color-selected);
++  color: var(--urlbarview-text-color-selected);
++}
++
++#statuspanel-label {
++  background-color: var(--toolbar-background-color);
++  border-color: var(--toolbar-field-border-color);
++  color: var(--toolbar-text-color);
++}
++
++/* 0.69 on top of the 54% placeholder colour is 3.2:1 on toolbar_field */
++.urlbar-input::placeholder,
++.searchbar-textbox::placeholder {
++  opacity: 1;
++}
+diff --git a/toolkit/mozapps/extensions/internal/XPIInstall.sys.mjs b/toolkit/mozapps/extensions/internal/XPIInstall.sys.mjs
+index 2099c2d..a492af7 100644
+--- a/toolkit/mozapps/extensions/internal/XPIInstall.sys.mjs
++++ b/toolkit/mozapps/extensions/internal/XPIInstall.sys.mjs
+@@ -4923,6 +4923,8 @@ export var XPIInstall = {
+       if (
+         addon.id === lastSelectedTheme ||
+         (!lastSelectedTheme.endsWith("@mozilla.org") &&
++          // webfox's built-in themes are installed later as well (BuiltInThemes).
++          !lastSelectedTheme.endsWith("@webfox") &&
+           addon.id === lazy.AddonSettings.DEFAULT_THEME_ID &&
+           !XPIExports.XPIDatabase.getAddonsByType("theme").some(
+             theme => !theme.disabled

@@ -39,6 +39,8 @@ cat > "$A/firefox/browser/defaults/preferences/webfox-webos.js" <<'PREFS'
 pref("widget.wayland.popup-layers", true);
 // the TV window is fullscreen for GTK; keep the toolbars visible (no F11-style autohide)
 pref("browser.fullscreen.autohide", false);
+// webfox theme (Firefox patch 0010) for new profiles; WebfoxMemoryGuard switches existing profiles once (#27)
+pref("extensions.activeThemeID", "webfox-theme@webfox");
 // Memory: the TV has about 1 GB for apps, so few processes:
 pref("fission.autostart", false);                 // no per-site processes (like Firefox for Android)
 pref("dom.ipc.processCount", 1);                  // one web content process
@@ -176,15 +178,23 @@ pref("layout.spellcheckDefault", 0);
 pref("browser.tabs.unloadOnLowMemory", false);
 pref("browser.low_commit_space_threshold_mb", 150);
 pref("browser.sessionstore.restore_on_demand", true);   // unloaded tabs reload only when selected
+// -- startup (milestone M6): a dark system theme by DEFAULT pref skips two of GTK's four full theme loads (#35;
+//    a user pref is read too late); fewer startup services (#36)
+pref("ui.systemUsesDarkTheme", 1);
+pref("privacy.query_stripping.strip_on_share.enabled", false);
+pref("browser.profiles.enabled", false);
 PREFS
 
-echo "== chrome code (tab limiter, memory watchdog, blank new tab, WebGL menu item: webos/chrome)"
+echo "== chrome code (tab limiter, memory watchdog, blank new tab, WebGL menu item, theme switch: webos/chrome)"
 # defaults/pref/autoconfig.js names webfox.cfg (GRE dir), which maps resource://webfox/ to firefox/webfox/ and starts
 # WebfoxMemoryGuard. Ship all three together: without webfox.cfg, startup stops at a modal autoconfig error alert.
 mkdir -p "$A/firefox/webfox" "$A/firefox/defaults/pref"
 cp "$FXW_ROOT/webos/chrome/WebfoxMemoryGuard.sys.mjs" "$A/firefox/webfox/"
 cp "$FXW_ROOT/webos/chrome/webfox.cfg" "$A/firefox/webfox.cfg"
 cp "$FXW_ROOT/webos/chrome/autoconfig.js" "$A/firefox/defaults/pref/autoconfig.js"
+# fingerprint of the chrome code: the launcher purges Firefox's startup caches once when it changes (#43)
+(cd "$FXW_ROOT/webos/chrome" && cat WebfoxMemoryGuard.sys.mjs webfox.cfg autoconfig.js) | sha256sum | cut -c1-16 \
+  > "$A/firefox/webfox/chrome.stamp"
 
 # webfox version for the About dialog, about:support and Settings; the application name, ID, version and user agent
 # stay Firefox's (extensions, sites)

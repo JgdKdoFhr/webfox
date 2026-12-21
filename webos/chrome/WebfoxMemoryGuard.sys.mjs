@@ -3,7 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * webfox (Gecko on webOS TVs): tab limiter + memory watchdog, blank new tab page, WebGL switch in the app menu.
+ * webfox (Gecko on webOS TVs): tab limiter + memory watchdog, blank new tab page, WebGL switch in the app menu,
+ * one-time switch to the webfox theme.
  *
  * Installed as <app>/firefox/webfox/WebfoxMemoryGuard.sys.mjs and started by <app>/firefox/webfox.cfg (autoconfig),
  * which maps resource://webfox/ to that directory.
@@ -41,6 +42,12 @@
  *    to all processes, so pages loaded afterwards get the new setting without a restart. The item is created the
  *    first time the menu opens; if the menu looks different (other Firefox version), it is logged and skipped.
  *
+ * 5. webfox theme: the built-in theme webfox-theme@webfox (Firefox patch "browser/themes: add the webfox theme") is
+ *    the default for new profiles (default pref extensions.activeThemeID). Profiles that still use Firefox's default
+ *    theme are switched to it once, after the first window has finished starting (AddonManager, like about:addons);
+ *    webfox.theme.migrated = true marks this done, so a theme the user picks later is kept. A profile that already
+ *    uses another theme is only marked. If the build has no webfox theme, nothing is marked (a later build switches).
+ *
  * All other prefs are read live (about:config / Marionette changes apply immediately).
  *
  * Firefox prefs this module relies on (browser.sessionstore.restore_on_demand, ...) are set in
@@ -56,6 +63,9 @@ import {
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   AboutNewTab: "resource:///modules/AboutNewTab.sys.mjs",
+  AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
+  AddonSettings: "resource://gre/modules/addons/AddonSettings.sys.mjs",
+  BuiltInThemeConfig: "resource:///modules/BuiltInThemeConfig.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   webrtcUI: "resource:///modules/webrtcUI.sys.mjs",
 });
@@ -106,6 +116,11 @@ const PROTECTION_ATTRS = ["soundplaying", "pictureinpicture", "undiscardable"];
 // WebGL context, so no restart is needed.
 const WEBGL_PREF = "webgl.disabled";
 const WEBGL_ITEM_ID = "appMenu-webfox-webgl-button";
+
+// One-time theme switch (see 5. above).
+const THEME_ID = "webfox-theme@webfox";
+const ACTIVE_THEME_PREF = "extensions.activeThemeID";
+const THEME_MIGRATED_PREF = PREF_ROOT + "theme.migrated";
 
 function pref(name) {
   const def = DEFAULTS[name];
@@ -255,6 +270,7 @@ class MemoryGuard {
   #enforceAgain = false;
   #enforceTimer = null;
   #lastStuckLog = "";
+  #themeChecked = false;
 
   // watchdog
   #pollTimer = null;
@@ -305,6 +321,7 @@ class MemoryGuard {
         break;
       case "browser-delayed-startup-finished":
         this.#addWindow(subject);
+        this.#migrateThemeOnce();
         break;
       case "quit-application-granted":
         this.#shutdown();
@@ -718,6 +735,51 @@ class MemoryGuard {
     } catch (e) {
       this.#log(`switching WebGL failed: ${e}`);
     }
+  }
+
+  // ---- webfox theme ------------------------------------------------------------------------------------------
+
+  /** First browser window only; asynchronous, never throws. */
+  #migrateThemeOnce() {
+    if (this.#themeChecked) {
+      return;
+    }
+    this.#themeChecked = true;
+    this.#migrateTheme().catch(e => this.#log(`switching to the webfox theme failed: ${e}`));
+  }
+
+  async #migrateTheme() {
+    if (Services.prefs.getBoolPref(THEME_MIGRATED_PREF, false)) {
+      return;
+    }
+    const firefoxDefault = lazy.AddonSettings.DEFAULT_THEME_ID;
+    const active = Services.prefs.getStringPref(ACTIVE_THEME_PREF, firefoxDefault);
+    if (active != firefoxDefault) {
+      // webfox theme: new profile, Firefox installs and enables its active built-in theme itself
+      // (BuiltInThemes.maybeInstallActiveBuiltInTheme). Any other theme was picked by the user.
+      Services.prefs.setBoolPref(THEME_MIGRATED_PREF, true);
+      if (active != THEME_ID) {
+        this.#log(`keeping the theme ${active}`);
+      }
+      return;
+    }
+    const config = lazy.BuiltInThemeConfig.get(THEME_ID);
+    if (!config) {
+      this.#log("this build has no webfox theme");
+      return;
+    }
+    // No-op if this version is installed already (the same call BuiltInThemes makes).
+    await lazy.AddonManager.maybeInstallBuiltinAddon(THEME_ID, config.version, config.path);
+    const theme = await lazy.AddonManager.getAddonByID(THEME_ID);
+    if (!theme) {
+      throw new Error(`${THEME_ID} is not installed`);
+    }
+    // The user may have picked a theme in the meantime.
+    if (Services.prefs.getStringPref(ACTIVE_THEME_PREF, firefoxDefault) == firefoxDefault) {
+      await theme.enable();
+    }
+    Services.prefs.setBoolPref(THEME_MIGRATED_PREF, true);
+    this.#log(`theme: ${Services.prefs.getStringPref(ACTIVE_THEME_PREF, "?")}`);
   }
 
   // ---- misc --------------------------------------------------------------------------------------------------

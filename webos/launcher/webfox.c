@@ -132,6 +132,8 @@ int main(int argc, char **argv) {
   /* mozjemalloc: each "f" halves the per-arena cache of freed pages (default 1 MiB), so freed memory goes back to
    * the system sooner. Content processes inherit it; the debug env file can override it. */
   setenv("MALLOC_OPTIONS", "ff", 0);
+  /* no automatic safe mode after "crashed" startups (see the profile marker above) */
+  setenv("MOZ_DISABLE_AUTO_SAFE_MODE", "1", 0);
 
   /* on-screen keyboard: GTK IM module "webos" (webos/im-module), registered via a cache file */
   {
@@ -181,6 +183,34 @@ int main(int argc, char **argv) {
     char lock[PATH_MAX];
     snprintf(lock, sizeof lock, "%s/lock", profile);
     if (unlink(lock) == 0) logmsg("removed stale profile lock");
+    /* the same applies to Firefox's startup-crash marker: TV apps are often closed hard, and Firefox would treat that
+     * as a crashed startup (startup cache wiped, safe-mode prompt after a few). webfox issue #34 */
+    snprintf(lock, sizeof lock, "%s/.startup-incomplete", profile);
+    unlink(lock);
+  }
+  /* Firefox keeps running cached copies of our chrome code (firefox/webfox) until its caches are purged, and it only
+   * purges them by itself when its own build changes: purge once after an update changed that code (#43) */
+  {
+    char stamp_new[64] = "", stamp_old[64] = "", path[PATH_MAX];
+    FILE *f;
+    snprintf(path, sizeof path, "%s/firefox/webfox/chrome.stamp", base);
+    if ((f = fopen(path, "r"))) {
+      if (!fgets(stamp_new, sizeof stamp_new, f)) stamp_new[0] = 0;
+      fclose(f);
+    }
+    snprintf(path, sizeof path, "%s/.webfox-chrome-stamp", profile);
+    if ((f = fopen(path, "r"))) {
+      if (!fgets(stamp_old, sizeof stamp_old, f)) stamp_old[0] = 0;
+      fclose(f);
+    }
+    if (stamp_new[0] && strcmp(stamp_new, stamp_old) != 0) {
+      setenv("MOZ_PURGE_CACHES", "1", 1);
+      if ((f = fopen(path, "w"))) {
+        fputs(stamp_new, f);
+        fclose(f);
+      }
+      logmsg("chrome code changed: purging startup caches once");
+    }
   }
   snprintf(fx, sizeof fx, "%s/firefox/firefox", base);
 
