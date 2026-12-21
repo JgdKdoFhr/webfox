@@ -25,6 +25,24 @@ A=$OUT/stage/data/usr/palm/applications/$APP
 mkdir -p "$A/bin" "$A/lib" "$A/share/glib-2.0/schemas" "$OUT/stage/control"
 cp -a "$OBJ/dist/firefox" "$A/firefox"
 
+# webOS defaults. popup-layers is also set at runtime when wl_subcompositor is missing; shipping it here does not
+# depend on the preferences service being up at that point.
+# browser/defaults/preferences: loaded after the GRE and browser defaults, so these win
+mkdir -p "$A/firefox/browser/defaults/preferences"
+cat > "$A/firefox/browser/defaults/preferences/webfox-webos.js" <<'PREFS'
+pref("widget.wayland.popup-layers", true);
+// the TV window is fullscreen for GTK; keep the toolbars visible (no F11-style autohide)
+pref("browser.fullscreen.autohide", false);
+// Memory: on this TV, application memory comes out of the CMA region first, which the compositor and the
+// on-screen keyboard need for graphics; with too little left they crash (2026-12-21). Few processes:
+pref("fission.autostart", false);                 // no per-site processes (like Firefox for Android)
+pref("dom.ipc.processCount", 1);                  // one web content process
+pref("dom.ipc.processPrelaunch.enabled", false);  // no spare process kept ready
+pref("browser.tabs.remote.separatePrivilegedMozillaWebContentProcess", false);
+pref("network.process.enabled", false);           // networking in the main process
+pref("browser.cache.memory.capacity", 16384);     // KB
+PREFS
+
 echo "== launcher"
 "$WEBOS_SDK/bin/$WEBOS_TRIPLE-gcc" -O2 -Wall -Wno-format-truncation -march=armv7-a -mfloat-abi=softfp -mfpu=neon \
   -o "$A/bin/webfox" "$FXW_ROOT/webos/launcher/webfox.c"

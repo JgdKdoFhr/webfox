@@ -1,16 +1,169 @@
 --- a/gdk/wayland/gdkdevice-wayland.c
 +++ b/gdk/wayland/gdkdevice-wayland.c
-@@ -3441,6 +3441,9 @@
-       g_clear_object (&seat->touch);
-     }
+@@ -1640,6 +1640,52 @@
+   return seat->pointer_info.frame.event;
+ }
  
-+  if (!seat->drop_context)   /* no data device (webOS) */
++/* webOS popup layers (see gdkwindow-wayland.c): surface coordinates are relative to the full-window layer */
++static void
++webos_layer_adjust (GdkWindow *window, double *x, double *y)
++{
++  if (window && g_object_get_data (G_OBJECT (window), "webos-layer"))
++    {
++      int lx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-x"));
++      int ly = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-y"));
++
++      *x -= lx;
++      *y -= ly;
++      /* the offset the stored pointer position is relative to, see _gdk_wayland_webos_layer_moved () */
++      g_object_set_data (G_OBJECT (window), "webos-layer-ax", GINT_TO_POINTER (lx));
++      g_object_set_data (G_OBJECT (window), "webos-layer-ay", GINT_TO_POINTER (ly));
++    }
++}
++
++/* A popup layer moved: the surface stays at 0,0, so the compositor sends no motion. Move the stored pointer
++ * position of seats over the popup by the change of offset (button events use it). */
++void
++_gdk_wayland_webos_layer_moved (GdkWindow *window)
++{
++  int lx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-x"));
++  int ly = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-y"));
++  int ax = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-ax"));
++  int ay = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-ay"));
++  GList *seats, *l;
++
++  if (lx == ax && ly == ay)
++    return;
++  seats = gdk_display_list_seats (gdk_window_get_display (window));
++  for (l = seats; l; l = l->next)
++    {
++      GdkWaylandSeat *seat = GDK_WAYLAND_SEAT (l->data);
++
++      if (seat->pointer_info.focus == window)
++        {
++          seat->pointer_info.surface_x += ax - lx;
++          seat->pointer_info.surface_y += ay - ly;
++        }
++    }
++  g_list_free (seats);
++  g_object_set_data (G_OBJECT (window), "webos-layer-ax", GINT_TO_POINTER (lx));
++  g_object_set_data (G_OBJECT (window), "webos-layer-ay", GINT_TO_POINTER (ly));
++}
++
+ static void
+ pointer_handle_enter (void              *data,
+                       struct wl_pointer *pointer,
+@@ -1668,6 +1714,7 @@
+ 
+   seat->pointer_info.surface_x = wl_fixed_to_double (sx);
+   seat->pointer_info.surface_y = wl_fixed_to_double (sy);
++  webos_layer_adjust (seat->pointer_info.focus, &seat->pointer_info.surface_x, &seat->pointer_info.surface_y);
+   seat->pointer_info.enter_serial = serial;
+ 
+   event = gdk_wayland_seat_get_frame_event (seat, GDK_ENTER_NOTIFY);
+@@ -1769,6 +1816,7 @@
+   seat->pointer_info.time = time;
+   seat->pointer_info.surface_x = wl_fixed_to_double (sx);
+   seat->pointer_info.surface_y = wl_fixed_to_double (sy);
++  webos_layer_adjust (seat->pointer_info.focus, &seat->pointer_info.surface_x, &seat->pointer_info.surface_y);
+ 
+   event = gdk_wayland_seat_get_frame_event (seat, GDK_MOTION_NOTIFY);
+   event->motion.window = g_object_ref (seat->pointer_info.focus);
+@@ -2059,6 +2107,63 @@
+     g_signal_emit_by_name (seat->keymap, "direction-changed");
+ }
+ 
++#define WEBOS_LEAVE_GRACE_MS 250
++
++static void keyboard_handle_leave (void *data, struct wl_keyboard *keyboard, uint32_t serial,
++                                   struct wl_surface *surface);
++
++static gboolean
++webos_deferred_leave (gpointer data)
++{
++  GdkWaylandSeat *seat = data;
++  uint32_t serial = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (seat), "webos-leave-serial"));
++
++  g_object_set_data (G_OBJECT (seat), "webos-leave-source", NULL);
++  g_object_set_data (G_OBJECT (seat), "webos-leave-now", GINT_TO_POINTER (1));
++  keyboard_handle_leave (seat, NULL, serial, NULL);
++  g_object_set_data (G_OBJECT (seat), "webos-leave-now", NULL);
++  return G_SOURCE_REMOVE;
++}
++
++/* TRUE if the leave is deferred */
++static gboolean
++webos_defer_leave (GdkWaylandSeat *seat, uint32_t serial)
++{
++  if (!GDK_WAYLAND_DISPLAY (seat->display)->webos_shell ||
++      g_object_get_data (G_OBJECT (seat), "webos-leave-now"))
++    return FALSE;
++
++  g_object_set_data (G_OBJECT (seat), "webos-leave-serial", GUINT_TO_POINTER (serial));
++  if (!g_object_get_data (G_OBJECT (seat), "webos-leave-source"))
++    {
++      guint id = g_timeout_add_full (G_PRIORITY_DEFAULT, WEBOS_LEAVE_GRACE_MS, webos_deferred_leave,
++                                     g_object_ref (seat), g_object_unref);
++      g_object_set_data (G_OBJECT (seat), "webos-leave-source", GUINT_TO_POINTER (id));
++      _gdk_wayland_window_webos_reclaim_focus (seat->keyboard_focus);
++    }
++  return TRUE;
++}
++
++/* TRUE if this enter only ends a deferred leave of the same window: nothing to report */
++static gboolean
++webos_cancel_leave (GdkWaylandSeat *seat, GdkWindow *window)
++{
++  guint id = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (seat), "webos-leave-source"));
++
++  if (!id)
++    return FALSE;
++  g_object_set_data (G_OBJECT (seat), "webos-leave-source", NULL);
++  g_source_remove (id);
++  if (window == seat->keyboard_focus)
++    return TRUE;
++  /* focus moved to another window: report the leave first */
++  g_object_set_data (G_OBJECT (seat), "webos-leave-now", GINT_TO_POINTER (1));
++  keyboard_handle_leave (seat, NULL, GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (seat), "webos-leave-serial")),
++                         NULL);
++  g_object_set_data (G_OBJECT (seat), "webos-leave-now", NULL);
++  return FALSE;
++}
++
+ static void
+ keyboard_handle_enter (void               *data,
+                        struct wl_keyboard *keyboard,
+@@ -2077,6 +2182,9 @@
+     return;
+ 
+   _gdk_wayland_display_update_serial (display, serial);
++
++  if (webos_cancel_leave (seat, wl_surface_get_user_data (surface)))
++    return;
+ 
+   seat->keyboard_focus = wl_surface_get_user_data (surface);
+   g_object_ref (seat->keyboard_focus);
+@@ -2117,6 +2225,9 @@
+   GdkWaylandDisplay *display = GDK_WAYLAND_DISPLAY (seat->display);
+ 
+   if (!seat->keyboard_focus)
 +    return;
 +
++  if (webos_defer_leave (seat, serial))
+     return;
+ 
+   /* gdk_window_is_destroyed() might already return TRUE for
+@@ -3440,6 +3551,9 @@
+       g_clear_object (&seat->touch_master);
+       g_clear_object (&seat->touch);
+     }
++
++  if (!seat->drop_context)   /* no data device (webOS) */
++    return;
+ 
    if (seat->master_pointer)
      gdk_drag_context_set_device (seat->drop_context, seat->master_pointer);
-   else if (seat->touch_master)
-@@ -5406,13 +5409,16 @@
+@@ -5406,13 +5520,16 @@
                                                   seat);
      }
  
@@ -34,7 +187,7 @@
  
    init_devices (seat);
    init_pointer_data (&seat->pointer_info, display, seat->master_pointer);
-@@ -5679,6 +5685,9 @@
+@@ -5679,6 +5796,9 @@
    GdkWaylandDisplay *display_wayland;
  
    display_wayland = GDK_WAYLAND_DISPLAY (wayland_seat->display);
@@ -46,7 +199,7 @@
                                  _gdk_wayland_display_get_serial (display_wayland));
 --- a/gdk/wayland/gdkdisplay-wayland.c
 +++ b/gdk/wayland/gdkdisplay-wayland.c
-@@ -419,6 +419,14 @@
+@@ -419,6 +419,20 @@
        display_wayland->xdg_wm_base_id = id;
        display_wayland->xdg_wm_base_version = version;
      }
@@ -58,10 +211,16 @@
 +    {
 +      display_wayland->webos_shell_id = id;
 +    }
++  else if (strcmp (interface, "wl_webos_surface_group_compositor") == 0)
++    {
++      display_wayland->webos_surface_group_compositor =
++        wl_registry_bind (display_wayland->wl_registry, id,
++                          &wl_webos_surface_group_compositor_interface, 1);
++    }
    else if (strcmp (interface, "zxdg_shell_v6") == 0)
      {
        display_wayland->zxdg_shell_v6_id = id;
-@@ -687,6 +695,39 @@
+@@ -687,6 +701,39 @@
        zxdg_shell_v6_add_listener (display_wayland->zxdg_shell_v6,
                                    &zxdg_shell_v6_listener,
                                    display_wayland);
@@ -103,15 +262,16 @@
      {
 --- a/gdk/wayland/gdkdisplay-wayland.h
 +++ b/gdk/wayland/gdkdisplay-wayland.h
-@@ -31,6 +31,7 @@
+@@ -31,6 +31,8 @@
  #include <gdk/wayland/gtk-shell-client-protocol.h>
  #include <gdk/wayland/xdg-shell-client-protocol.h>
  #include <gdk/wayland/xdg-shell-unstable-v6-client-protocol.h>
 +#include <gdk/wayland/webos-shell-client-protocol.h>
++#include <gdk/wayland/webos-surface-group-client-protocol.h>
  #include <gdk/wayland/xdg-foreign-unstable-v1-client-protocol.h>
  #include <gdk/wayland/xdg-foreign-unstable-v2-client-protocol.h>
  #include <gdk/wayland/keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h>
-@@ -65,6 +66,7 @@
+@@ -65,6 +67,7 @@
  {
    GDK_WAYLAND_SHELL_VARIANT_XDG_SHELL,
    GDK_WAYLAND_SHELL_VARIANT_ZXDG_SHELL_V6,
@@ -119,7 +279,7 @@
  } GdkWaylandShellVariant;
  
  struct _GdkWaylandDisplay
-@@ -81,6 +83,10 @@
+@@ -81,6 +84,11 @@
    uint32_t xdg_wm_base_id;
    int xdg_wm_base_version;
    uint32_t zxdg_shell_v6_id;
@@ -127,6 +287,7 @@
 +  uint32_t webos_shell_id;
 +  struct wl_shell *wl_shell;
 +  struct wl_webos_shell *webos_shell;
++  struct wl_webos_surface_group_compositor *webos_surface_group_compositor;
    GdkWaylandShellVariant shell_variant;
  
    /* Wayland fields below */
@@ -142,6 +303,17 @@
    context_wayland = g_object_new (GDK_TYPE_WAYLAND_DRAG_CONTEXT, NULL);
    context = GDK_DRAG_CONTEXT (context_wayland);
    context->display = gdk_window_get_display (window);
+--- a/gdk/wayland/gdkprivate-wayland.h
++++ b/gdk/wayland/gdkprivate-wayland.h
+@@ -193,6 +193,8 @@
+ uint32_t _gdk_wayland_seat_get_last_implicit_grab_serial (GdkSeat           *seat,
+                                                           GdkEventSequence **seqence);
+ GdkWindow * gdk_wayland_device_get_focus (GdkDevice *device);
++void _gdk_wayland_webos_layer_moved (GdkWindow *window);
++gboolean _gdk_wayland_window_webos_reclaim_focus (GdkWindow *window);
+ struct wl_data_device * gdk_wayland_device_get_data_device (GdkDevice *gdk_device);
+ void gdk_wayland_seat_set_selection (GdkSeat               *seat,
+                                      struct wl_data_source *source);
 --- a/gdk/wayland/gdkselection-wayland.c
 +++ b/gdk/wayland/gdkselection-wayland.c
 @@ -1349,7 +1349,7 @@
@@ -155,7 +327,7 @@
        wl_data_source_add_listener (source,
 --- a/gdk/wayland/gdkwindow-wayland.c
 +++ b/gdk/wayland/gdkwindow-wayland.c
-@@ -128,6 +128,11 @@
+@@ -128,6 +128,15 @@
      struct zxdg_surface_v6 *zxdg_surface_v6;
      struct zxdg_toplevel_v6 *zxdg_toplevel_v6;
      struct zxdg_popup_v6 *zxdg_popup_v6;
@@ -164,10 +336,14 @@
 +    struct wl_shell_surface *wl_shell_surface;
 +    struct wl_webos_shell_surface *webos_shell_surface;
 +    gboolean webos_popup;
++    struct wl_webos_surface_group *webos_group;           /* toplevel: group owned by this window */
++    struct wl_webos_surface_group *webos_group_client;    /* toplevel: non-owner handle of that group */
++    struct wl_webos_surface_group *webos_group_attached;  /* popup: the handle it is attached with */
++    GdkWindow *webos_group_owner;                         /* popup: the toplevel owning that group */
  
      struct gtk_surface1  *gtk_surface;
      struct wl_subsurface *wl_subsurface;
-@@ -962,13 +967,20 @@
+@@ -962,13 +971,20 @@
    buffer_release_callback
  };
  
@@ -190,7 +366,7 @@
      {
        if (impl->staging_cairo_surface &&
            _gdk_wayland_is_shm_surface (impl->staging_cairo_surface))
-@@ -1170,7 +1182,8 @@
+@@ -1170,7 +1186,8 @@
    GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
  
    return (impl->display_server.xdg_surface ||
@@ -200,7 +376,7 @@
  }
  
  static gboolean
-@@ -1179,7 +1192,8 @@
+@@ -1179,7 +1196,8 @@
    GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
  
    return (impl->display_server.xdg_toplevel ||
@@ -210,7 +386,7 @@
  }
  
  static gboolean
-@@ -1188,7 +1202,8 @@
+@@ -1188,7 +1206,8 @@
    GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
  
    return (impl->display_server.xdg_popup ||
@@ -220,7 +396,44 @@
  }
  
  static gboolean
-@@ -1753,6 +1768,10 @@
+@@ -1484,6 +1503,14 @@
+   if (!impl->opaque_region_dirty)
+     return;
+ 
++  if (g_object_get_data (G_OBJECT (window), "webos-layer"))
++    {
++      /* a popup-sized opaque region would cover the transparent layer at the window origin */
++      wl_surface_set_opaque_region (impl->display_server.wl_surface, NULL);
++      impl->opaque_region_dirty = FALSE;
++      return;
++    }
++
+   if (impl->opaque_region != NULL)
+     wl_region = wl_region_from_cairo_region (GDK_WAYLAND_DISPLAY (gdk_window_get_display (window)),
+                                              impl->opaque_region);
+@@ -1508,7 +1535,20 @@
+   if (!impl->input_region_dirty)
+     return;
+ 
+-  if (impl->input_region != NULL)
++  if (g_object_get_data (G_OBJECT (window), "webos-layer"))
++    {
++      int lx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-x"));
++      int ly = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-y"));
++      cairo_rectangle_int_t r = { 0, 0, window->width, window->height };
++      cairo_region_t *region = impl->input_region ? cairo_region_copy (impl->input_region)
++                                                  : cairo_region_create_rectangle (&r);
++
++      cairo_region_intersect_rectangle (region, &r);
++      cairo_region_translate (region, lx, ly);
++      wl_region = wl_region_from_cairo_region (GDK_WAYLAND_DISPLAY (gdk_window_get_display (window)), region);
++      cairo_region_destroy (region);
++    }
++  else if (impl->input_region != NULL)
+     wl_region = wl_region_from_cairo_region (GDK_WAYLAND_DISPLAY (gdk_window_get_display (window)),
+                                              impl->input_region);
+ 
+@@ -1753,6 +1793,10 @@
      {
        zxdg_surface_v6_ack_configure (impl->display_server.zxdg_surface_v6,
                                       serial);
@@ -231,12 +444,43 @@
        return;
      }
  
-@@ -2164,6 +2183,229 @@
+@@ -2164,6 +2208,332 @@
      }
  }
  
 +
 +/* ---- webOS (LG TV) shell: wl_shell + wl_webos_shell ------------------------------------------------- */
++
++/* The app window is fullscreen (not maximized: a maximized, decorated GtkWindow reserves a client-side titlebar).
++ * Applications should not switch to a fullscreen UI for it (webfox: browser.fullscreen.autohide=false). */
++#define WEBOS_GDK_WINDOW_STATE GDK_WINDOW_STATE_FULLSCREEN
++
++/* the most recent app window with a surface group: fallback for popups whose parent chain has none */
++static GdkWindow *webos_last_owner;
++
++/* when a popup layer was last mapped */
++static gint64 webos_popup_mapped_time;
++
++/* LSM takes keyboard focus from the app window when a popup layer appears, and while the app window is busy
++ * (Firefox) it only gives it back when the popup is gone - applications close popups on focus-out. Called on
++ * wl_keyboard.leave of the focused window: if a popup was mapped just before, ask LSM to give the focus back to the
++ * group owner. A focus change long after that (app switch) is left alone. */
++gboolean
++_gdk_wayland_window_webos_reclaim_focus (GdkWindow *window)
++{
++  GdkWindowImplWayland *impl;
++
++  if (!window || GDK_WINDOW_DESTROYED (window) || !GDK_IS_WINDOW_IMPL_WAYLAND (window->impl))
++    return FALSE;
++  impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
++  if (!impl->display_server.webos_group || !webos_popup_mapped_time ||
++      g_get_monotonic_time () - webos_popup_mapped_time > G_USEC_PER_SEC)
++    return FALSE;
++  webos_popup_mapped_time = 0;
++  g_debug ("webos: keyboard focus left %p after a popup was mapped, reclaiming it", window);
++  wl_webos_surface_group_focus_owner (impl->display_server.webos_group);
++  return TRUE;
++}
 +
 +static void
 +webos_get_output_size (GdkWindow *window, int *width, int *height)
@@ -302,7 +546,7 @@
 +
 +      webos_get_output_size (window, &width, &height);
 +      webos_simulate_configure (window, width, height,
-+                                GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_FOCUSED);
++                                WEBOS_GDK_WINDOW_STATE | GDK_WINDOW_STATE_FOCUSED);
 +      webos_set_focus (window, TRUE);
 +    }
 +  g_object_unref (window);
@@ -322,7 +566,7 @@
 +  GdkWindow *window = GDK_WINDOW (data);
 +
 +  if (width > 0 && height > 0)
-+    webos_simulate_configure (window, width, height, GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_FOCUSED);
++    webos_simulate_configure (window, width, height, WEBOS_GDK_WINDOW_STATE | GDK_WINDOW_STATE_FOCUSED);
 +}
 +
 +static void
@@ -346,7 +590,7 @@
 +  switch (state)
 +    {
 +    case WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN:
-+      gstate |= GDK_WINDOW_STATE_FULLSCREEN;
++      gstate |= WEBOS_GDK_WINDOW_STATE;
 +      break;
 +    case WL_WEBOS_SHELL_SURFACE_STATE_MAXIMIZED:
 +      gstate |= GDK_WINDOW_STATE_MAXIMIZED;
@@ -422,7 +666,58 @@
 +  wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface, "displayAffinity", "0");
 +  wl_webos_shell_surface_set_state (impl->display_server.webos_shell_surface,
 +                                    WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN);
++
++  /* surface group rooted at this window: popups attach to it as anonymous layers */
++  if (display_wayland->webos_surface_group_compositor && !impl->display_server.webos_group)
++    {
++      static guint group_counter;
++      gchar *name = g_strdup_printf ("%s:%d:%u", app_id ? app_id : "gtk", (int) getpid (), ++group_counter);
++
++      impl->display_server.webos_group =
++        wl_webos_surface_group_compositor_create_surface_group (display_wayland->webos_surface_group_compositor,
++                                                                impl->display_server.wl_surface, name);
++      wl_webos_surface_group_allow_anonymous_layers (impl->display_server.webos_group, 1);
++      /* Popups attach and detach through a second, non-owner handle: LSM refuses detach from the group owner
++       * ("Detaching of root ... not allowed") but adds a z-order entry on every attach_anonymous, and when a
++       * surface attached several times is destroyed it removes only one entry; the others dangle and the next
++       * attach (which sorts the list) crashes the compositor (luna-surfacemanager webossurfacegroup.cpp). */
++      impl->display_server.webos_group_client =
++        wl_webos_surface_group_compositor_get_surface_group (display_wayland->webos_surface_group_compositor, name);
++      webos_last_owner = window;
++      g_debug ("webos: surface group %s", name);
++      g_free (name);
++    }
 +  g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, webos_resend_configure_idle, g_object_ref (window), NULL);
++}
++
++static void
++webos_popup_shell_surface_configure (void *data, struct wl_shell_surface *shell_surface,
++                                     uint32_t edges, int32_t width, int32_t height)
++{
++  g_debug ("webos: popup %p: ignoring wl_shell configure %dx%d", data, width, height);
++}
++
++static const struct wl_shell_surface_listener webos_popup_shell_surface_listener = {
++  webos_wl_shell_surface_ping,
++  webos_popup_shell_surface_configure,
++  webos_wl_shell_surface_popup_done,
++};
++
++/* the app window owning the surface group a popup belongs to (an open parent popup belongs to the same one) */
++static GdkWindow *
++webos_find_group_owner (GdkWindow *window)
++{
++  while (window)
++    {
++      GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
++
++      if (impl->display_server.webos_group_client)
++        return window;
++      if (impl->display_server.webos_group_owner)
++        return impl->display_server.webos_group_owner;
++      window = impl->transient_for;
++    }
++  return webos_last_owner;
 +}
 +
 +static void
@@ -431,29 +726,50 @@
 +  GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
 +  GdkWindowImplWayland *parent_impl = GDK_WINDOW_IMPL_WAYLAND (parent->impl);
 +  GdkWaylandDisplay *display_wayland = GDK_WAYLAND_DISPLAY (gdk_window_get_display (window));
-+  int x, y;
++  struct wl_webos_surface_group *group = NULL;
++  GdkWindow *owner = webos_find_group_owner (parent);
++  struct wl_surface *transient_parent = parent_impl->display_server.wl_surface;
 +
-+  /* wl_shell transients are positioned relative to the parent's surface; for move_to_rect popups
-+   * open below the anchor rectangle (no flipping/sliding: the TV window is fullscreen) */
-+  if (impl->position_method == POSITION_METHOD_MOVE_TO_RECT)
++  if (owner)
 +    {
-+      x = impl->pending_move_to_rect.rect.x;
-+      y = impl->pending_move_to_rect.rect.y + impl->pending_move_to_rect.rect.height;
++      group = GDK_WINDOW_IMPL_WAYLAND (owner->impl)->display_server.webos_group_client;
++      /* always the app window, also for popups of popups: nested transients are untested on LSM */
++      transient_parent = GDK_WINDOW_IMPL_WAYLAND (owner->impl)->display_server.wl_surface;
 +    }
-+  else
-+    {
-+      x = window->x - parent->x;
-+      y = window->y - parent->y;
-+    }
-+
 +  impl->display_server.webos_popup = TRUE;
 +  impl->display_server.wl_shell_surface =
 +    wl_shell_get_shell_surface (display_wayland->wl_shell, impl->display_server.wl_surface);
 +  wl_shell_surface_add_listener (impl->display_server.wl_shell_surface,
-+                                 &webos_wl_shell_surface_listener, window);
-+  wl_shell_surface_set_transient (impl->display_server.wl_shell_surface,
-+                                  parent_impl->display_server.wl_surface, x, y,
++                                 &webos_popup_shell_surface_listener, window);
++  /* LG's compositor ignores the transient offset and stretches a popup in a surface group to the size of the
++   * group's root (the app window): popups are layers covering the window and the application draws the popup
++   * at the layer offset (object data "webos-layer-x/-y", see webos_layer_adjust () in gdkdevice-wayland.c) */
++  wl_shell_surface_set_transient (impl->display_server.wl_shell_surface, transient_parent, 0, 0,
 +                                  WL_SHELL_SURFACE_TRANSIENT_INACTIVE);
++
++  /* attached at most once at a time (hide detaches it again), see webos_group_client */
++  if (group && !impl->display_server.webos_group_attached)
++    {
++      wl_webos_surface_group_attach_anonymous (group, impl->display_server.wl_surface,
++                                               WL_WEBOS_SURFACE_GROUP_Z_HINT_TOP);
++      impl->display_server.webos_group_attached = group;
++      impl->display_server.webos_group_owner = owner;
++      webos_popup_mapped_time = g_get_monotonic_time ();
++    }
++  else
++    g_warning ("webos: popup %p has no surface group - the compositor will treat it as a separate window", window);
++
++  /* root coordinates (x_root/y_root of events, used e.g. to close menus) are relative to the app window */
++  if (g_object_get_data (G_OBJECT (window), "webos-layer"))
++    {
++      window->x = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-x"));
++      window->y = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-y"));
++    }
++  g_debug ("webos: popup %p mapped at %d,%d %dx%d, group %p", window, window->x, window->y,
++           window->width, window->height, group);
++  impl->input_region_dirty = TRUE;
++  gdk_wayland_window_sync_input_region (window);
++
 +  /* no configure will come: mark as configured so GDK starts drawing */
 +  gdk_wayland_window_handle_configure (window, 0);
 +}
@@ -461,7 +777,7 @@
  static void
  gdk_wayland_window_create_xdg_toplevel (GdkWindow *window)
  {
-@@ -2190,6 +2432,9 @@
+@@ -2190,6 +2560,9 @@
        break;
      case GDK_WAYLAND_SHELL_VARIANT_ZXDG_SHELL_V6:
        create_zxdg_toplevel_v6_resources (window);
@@ -471,7 +787,7 @@
        break;
      }
  
-@@ -2228,6 +2473,16 @@
+@@ -2228,6 +2601,16 @@
      _gdk_wayland_screen_add_orphan_dialog (window);
  
    wl_surface_commit (impl->display_server.wl_surface);
@@ -483,25 +799,28 @@
 +
 +      webos_get_output_size (window, &width, &height);
 +      webos_simulate_configure (window, width, height,
-+                                GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_FOCUSED);
++                                WEBOS_GDK_WINDOW_STATE | GDK_WINDOW_STATE_FOCUSED);
 +    }
  }
  
  static void
-@@ -3048,6 +3303,12 @@
- 
-   gdk_window_freeze_updates (window);
- 
+@@ -3037,6 +3420,15 @@
+       g_warning ("Can't map popup, already mapped");
+       return;
+     }
++  /* webOS popups are not tracked in current_popups: Firefox keeps several open at once (menu,
++   * tooltip, panel), the 'top most parent' rule of xdg popups would reject them */
 +  if (display->shell_variant == GDK_WAYLAND_SHELL_VARIANT_WEBOS)
 +    {
++      gdk_window_freeze_updates (window);
 +      create_webos_popup_resources (window, parent);
 +      return;
 +    }
 +
-   if (impl->position_method == POSITION_METHOD_MOVE_TO_RECT)
-     positioner = create_dynamic_positioner (window);
-   else
-@@ -3175,6 +3436,11 @@
+   if ((display->current_popups &&
+        g_list_last (display->current_popups)->data != parent) ||
+       (!display->current_popups &&
+@@ -3175,6 +3567,11 @@
    /* Ideally, popup would be temp windows with a parent and grab */
    if (GDK_WINDOW_TYPE (window) == GDK_WINDOW_TEMP)
      {
@@ -513,7 +832,7 @@
        /* If a temp window has a parent and a grab, we can use a popup */
        if (impl->transient_for)
          {
-@@ -3205,6 +3471,9 @@
+@@ -3205,6 +3602,9 @@
  should_map_as_subsurface (GdkWindow *window)
  {
    GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
@@ -523,12 +842,60 @@
  
    if (GDK_WINDOW_TYPE (window) == GDK_WINDOW_SUBSURFACE)
      return TRUE;
-@@ -3514,6 +3783,21 @@
+@@ -3514,6 +3914,69 @@
                window->y = 0;
              }
          }
 +      if (impl->display_server.wl_shell_surface)
 +        {
++          if (is_external_surface (window))
++            {
++              /* unmap before leaving the group: a detached surface is a standalone window */
++              wl_surface_attach (impl->display_server.wl_surface, NULL, 0, 0);
++              wl_surface_commit (impl->display_server.wl_surface);
++            }
++          g_object_set_data (G_OBJECT (window), "webos-layer", NULL);
++          impl->input_region_dirty = TRUE;
++          if (impl->display_server.webos_group_attached)
++            {
++              wl_webos_surface_group_detach (impl->display_server.webos_group_attached,
++                                             impl->display_server.wl_surface);
++              impl->display_server.webos_group_attached = NULL;
++              impl->display_server.webos_group_owner = NULL;
++            }
++          if (impl->display_server.webos_group)
++            {
++              /* popups still in the group (e.g. a noautohide panel) leave it first: their group pointer would
++               * dangle once the group is destroyed */
++              GList *toplevels = gdk_screen_get_toplevel_windows (gdk_window_get_screen (window)), *l;
++
++              for (l = toplevels; l; l = l->next)
++                {
++                  GdkWindow *w = l->data;
++                  GdkWindowImplWayland *w_impl;
++
++                  if (w == window || !GDK_IS_WINDOW_IMPL_WAYLAND (w->impl))
++                    continue;
++                  w_impl = GDK_WINDOW_IMPL_WAYLAND (w->impl);
++                  if (w_impl->display_server.webos_group_owner == window)
++                    {
++                      if (w_impl->display_server.webos_group_attached)
++                        wl_webos_surface_group_detach (w_impl->display_server.webos_group_attached,
++                                                       w_impl->display_server.wl_surface);
++                      w_impl->display_server.webos_group_attached = NULL;
++                      w_impl->display_server.webos_group_owner = NULL;
++                    }
++                }
++              g_list_free (toplevels);
++              if (webos_last_owner == window)
++                webos_last_owner = NULL;
++              /* the non-owner handle first, then the group */
++              if (impl->display_server.webos_group_client)
++                wl_webos_surface_group_destroy (impl->display_server.webos_group_client);
++              impl->display_server.webos_group_client = NULL;
++              wl_webos_surface_group_destroy (impl->display_server.webos_group);
++              impl->display_server.webos_group = NULL;
++            }
 +          if (impl->display_server.webos_shell_surface)
 +            {
 +              wl_webos_shell_surface_destroy (impl->display_server.webos_shell_surface);
@@ -545,7 +912,7 @@
        if (impl->display_server.zxdg_surface_v6)
          {
            zxdg_surface_v6_destroy (impl->display_server.zxdg_surface_v6);
-@@ -3554,8 +3838,17 @@
+@@ -3554,8 +4017,17 @@
            impl->display_server.server_decoration = NULL;
          }
  
@@ -565,7 +932,24 @@
        g_clear_pointer (&impl->surface_callback, wl_callback_destroy);
  
        g_slist_free (impl->display_server.outputs);
-@@ -3913,6 +4206,10 @@
+@@ -3678,6 +4150,16 @@
+           window->x = x;
+           window->y = y;
+           impl->position_method = POSITION_METHOD_MOVE_RESIZE;
++
++          if (g_object_get_data (G_OBJECT (window), "webos-layer"))
++            {
++              window->x = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-x"));
++              window->y = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window), "webos-layer-y"));
++              impl->input_region_dirty = TRUE;
++              if (impl->display_server.webos_popup)
++                gdk_wayland_window_sync_input_region (window);
++              _gdk_wayland_webos_layer_moved (window);
++            }
+ 
+           if (impl->display_server.wl_subsurface &&
+ 	      (x + window->abs_x != impl->subsurface_x ||
+@@ -3913,6 +4395,10 @@
    g_return_if_fail (!foreign_destroy);
  
    gdk_wayland_window_hide_surface (window);
@@ -578,11 +962,12 @@
  static void
 --- a/gdk/wayland/meson.build
 +++ b/gdk/wayland/meson.build
-@@ -60,6 +60,7 @@
+@@ -60,6 +60,8 @@
    ['xdg-output', 'unstable', 'v1', ],
    ['primary-selection', 'unstable', 'v1', ],
    ['cursor-shape-v1', 'private', ],
 +  ['webos-shell', 'private', ],
++  ['webos-surface-group', 'private', ],
  ]
  if wlprotocolsdep.version().version_compare('>=1.21')
    proto_sources += [['xdg-activation', 'staging', 'v1', ]]
@@ -825,6 +1210,229 @@
 +        Notifies when the add-on status changes.
 +      </description>
 +      <arg name="addon_status" type="uint"/>
++    </event>
++
++  </interface>
++
++</protocol>
+--- /dev/null
++++ b/gdk/wayland/protocol/webos-surface-group.xml
+@@ -0,0 +1,220 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="webos_surface_group">
++
++  <copyright>
++    Copyright (c) 2014-2020 LG Electronics, Inc.
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++    http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++
++    SPDX-License-Identifier: Apache-2.0
++
++    Modified by the webfox project: request order of wl_webos_surface_group and
++    wl_webos_surface_group_layer changed to match the compositor of LG webOS TV 4.x
++    (read from the TV's libwayland-webos-client): wl_webos_surface_group.destroy
++    moved after focus_layer, commit_key_index and wl_webos_surface_group_layer.set_key_index
++    removed (not in that compositor). Request opcodes follow the order in this file; a
++    different order makes the compositor run a different request.
++  </copyright>
++
++  <interface name="wl_webos_surface_group_compositor" version="1">
++    <description summary="a way to group multi client surfaces together">
++      A surface group is a mechanism to group surfaces together that are
++      not part of the same client, hence transiency, nor subsurfaces will
++      fit the bill. However the compositor will treat surfaces belonging
++      to a group very similarly as to surfaces that are transient.
++
++      The group will be controlled by the process that creates it. The group
++      will have a root surface and the grouped surfaces will be added as
++      layers on top or below it. The creator of the group will designate a z order
++      and a name for each layer. Other processes wanting to add their
++      surface into the group need to know the both the name of the group and
++      the name of the layer.
++
++      A group can allow anonymous surfaces to be attached to them as well.
++
++      Practical suggestion, the name of the group should match the appId of
++      parent surface.
++    </description>
++
++    <request name="create_surface_group">
++      <description summary="creates a group">
++        The group will be identified by the 'name' parameter. If a group already
++        exists with the given name an error will be reported to the client.
++      </description>
++      <arg name="id" type="new_id" interface="wl_webos_surface_group"/>
++      <arg name="parent" type="object" interface="wl_surface"/>
++      <arg name="name" type="string"/>
++    </request>
++
++    <request name="get_surface_group">
++      <description summary="return an existing surface group">
++        A handle to an existing group.
++      </description>
++      <arg name="id" type="new_id" interface="wl_webos_surface_group"/>
++      <arg name="name" type="string"/>
++    </request>
++
++  </interface>
++
++  <interface name="wl_webos_surface_group" version="1">
++    <request name="create_layer">
++      <description summary="creates a layer inside a group">
++        The layer will be identified by the 'name' parameter. The compositor
++        will place the layer in the given z-index relative to the root layer.
++        If negative z-indecies are provided they will be placed underneath the
++        root surface accordingly
++
++        The creator will get a handle 'wl_webos_surface_group_layer' to the
++        newly created group. The handle can be used to manipulate the layer.
++
++        If a layer group already exists with the given parameters an error
++        will be reported to the client.
++      </description>
++      <arg name="id" type="new_id" interface="wl_webos_surface_group_layer"/>
++      <arg name="name" type="string"/>
++      <arg name="z_index" type="int"/>
++    </request>
++
++    <request name="attach">
++      <description summary="attaches a surface to a named group and layer">
++        Processes that want to attach a surface to an existing group and layer
++        will call this function.
++
++        An error will be reported if either the group, the layer or the layer
++        already has a surface attached to it.
++      </description>
++      <arg name="surface" type="object" interface="wl_surface"/>
++      <arg name="layer_name" type="string"/>
++    </request>
++
++    <enum name="z_hint">
++      <description summary="hint for the z position of the anonymous surfaces">
++        The position of anonymous layer is always relative to the root element
++        and the named layers in this group.
++
++        If there are multiple entries with the same index designator they will
++        get positioned in the order of which they get attached.
++      </description>
++      <entry name="below" value="0" summary="below the root surface and the lowest named layer"/>
++      <entry name="above" value="1" summary="above the root surface and above the highest named layer"/>
++      <entry name="top" value="2" summary="above all of the anonymous surfaces"/>
++    </enum>
++
++    <request name="attach_anonymous">
++      <description summary="tries to attach an anonymous surface to a named group">
++        Clients that have a "multi-purpose" surface that might apply to many use
++        cases can try to attach their surface to a named group. The group controls
++        if that is allowed or not.
++
++        An error will be reported if the group is not available or it does not
++        allow anonymous surfaces
++      </description>
++      <arg name="surface" type="object" interface="wl_surface"/>
++      <arg name="z_hint" type="uint" summary="the z index hint"/>
++    </request>
++
++    <request name="allow_anonymous_layers">
++      <description summary="allow anonymous layers to this group">
++        Anonymous layers are layers that do not belong to any named layer.
++        They do not enjoy the same benefits as named layers. Their actucal
++        z-index might change if there are named layers or a z index of a
++        named layer is updated.
++      </description>
++      <arg name="allow" type="uint" summary="a boolean to indicate if anonymous layers are accepted"/>
++    </request>
++
++    <request name="detach">
++      <description summary="detaches a surface from this group">
++        When a client detaches from a group the compositor will treat is as any other surface.
++        In practice this means that if the client does not want the surface to appear "dangling"
++        or visible in recents the client should hide/destroy the surface, then detach it from
++        the group to avoid any unwanted behavior.
++      </description>
++      <arg name="surface" type="object" interface="wl_surface"/>
++    </request>
++
++    <event name="owner_destroyed">
++      <description summary="sent to clients attached to this group">
++        If the owner crashes or normally destroys this group the attached
++        client will receive this notification.
++
++        Since compositor does not know what to do with client surface still
++        attached to this group it will not show them. A well behaving client
++        will 'detach' from this group and release its assosicated resource
++      </description>
++    </event>
++
++
++    <request name="focus_owner">
++      <description summary="transfers keyboard focus to group owner surface">
++        Using "focus_owner" a surface-group-client or a surface-group-owner can transfer
++        keybord-focus to surface-group-owner.
++      </description>
++    </request>
++
++    <request name="focus_layer">
++      <description summary="transfers keyboard focus to surface attached to layer">
++        Using "focus_layer" a surface-group-owner or a surface-group-client can transfer
++        keybord-focus to specific surface-group-client attached to surface-group-layer "layer".
++      </description>
++      <arg name="layer" type="string"/>
++    </request>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy object">
++        Destroys the surface group object.
++      </description>
++    </request>
++
++
++  </interface>
++
++  <interface name="wl_webos_surface_group_layer" version="1">
++    <description summary="the handle for the group owner to manipulate the layer">
++      The handle can be used to change the z order of a particular layer
++    </description>
++
++    <request name="set_z_index">
++      <description summary="update the z-index">
++        Updates the z index for this layer. The compositor will move the surface
++        attached to this layer accordingly. If no surface is attached to this
++        layer nothing will happen
++      </description>
++      <arg name="z_index" type="int"/>
++    </request>
++
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy object">
++        Destroys the surface group layer object.
++      </description>
++    </request>
++
++    <event name="surface_attached">
++      <description summary="notify surface-group-owner that surface is attached to this layer">
++        When any surafce is attached to this layer, the compositor needs to
++        notify surface-group-owner.
++      </description>
++    </event>
++
++    <event name="surface_detached">
++      <description summary="notify surface-group-owner that surface is detached from this layer">
++        When any surafce is detached from this layer, the compositor needs to
++        notify surface-group-owner. This will be usefull if surface attached to this layer
++        is destroyed by associated surface-group-client.
++      </description>
 +    </event>
 +
 +  </interface>

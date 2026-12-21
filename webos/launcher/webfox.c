@@ -1,5 +1,5 @@
 /* webfox launcher for webOS: the IPK's "main". Sets up the environment for GTK/Wayland in the app jail,
- * picks a writable profile directory and execs Firefox. Log: /tmp/webfox.log
+ * picks a writable profile directory and execs Firefox. Log: /tmp/webfox.log (previous run: /tmp/webfox.log.1)
  *
  * App layout:  bin/webfox (this)   firefox/ (Firefox dist)   lib/ (bundled GTK stack)   share/ (schemas, ...)
  *
@@ -62,6 +62,8 @@ int main(int argc, char **argv) {
   const char *appid = getenv("APPID") ? getenv("APPID") : "org.webfox.browser";
   ssize_t n;
 
+  /* keep the previous run's log: after a crash the app is usually started again right away */
+  rename("/tmp/webfox.log", "/tmp/webfox.log.1");
   int fd = open("/tmp/webfox.log", O_CREAT | O_WRONLY | O_TRUNC, 0644);
   if (fd >= 0) {
     dup2(fd, 1);
@@ -164,6 +166,14 @@ int main(int argc, char **argv) {
   char profile[PATH_MAX], fx[PATH_MAX];
   snprintf(profile, sizeof profile, "%s/profile", home);
   mkdirs(profile);
+  /* webOS runs at most one instance of an app (a relaunch reaches the running one), so a profile lock that exists
+   * now is stale - left by an instance the system killed (e.g. on reinstall). Firefox would otherwise wait in its
+   * "already running" dialog. */
+  {
+    char lock[PATH_MAX];
+    snprintf(lock, sizeof lock, "%s/lock", profile);
+    if (unlink(lock) == 0) logmsg("removed stale profile lock");
+  }
   snprintf(fx, sizeof fx, "%s/firefox/firefox", base);
 
   char *args[64];

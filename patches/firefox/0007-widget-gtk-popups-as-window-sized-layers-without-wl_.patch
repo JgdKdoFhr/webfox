@@ -1,0 +1,739 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 16:17:50 +0100
+Subject: [PATCH] widget/gtk: popups as window-sized layers without
+ wl_subcompositor (webOS)
+
+LG's webOS compositor has no wl_subcompositor and stretches every layer of a
+surface group to the size of the group's root window. Popups are therefore
+drawn into window-sized SHM buffers with the content at the popup offset;
+Gtk+ (webfox GDK patch) maps them as anonymous group layers and limits input
+to the popup rect.
+
+- pref widget.wayland.popup-layers (enabled by the webOS package)
+- layout constrains every popup to the main window, without the input
+  margin, so a popup never starts outside the layer
+- popups render with software WebRender into a sub-rect of a layer-sized
+  buffer; damage is moved to the layer offset; when only the position
+  changes, the previous frame is copied to the new position (WebRender only
+  redraws what changed)
+- nothing is attached while Gtk+ unmaps a layer (commits stopped on hide)
+- every popup move path updates the layer offset; no move-to-rect with layers
+- WaylandSurface: popup layer state, per-rect wl_surface.damage on
+  compositors without damage_buffer, no opaque region for layers
+
+diff --git a/layout/xul/nsMenuPopupFrame.cpp b/layout/xul/nsMenuPopupFrame.cpp
+index 988e81c..2780573 100644
+--- a/layout/xul/nsMenuPopupFrame.cpp
++++ b/layout/xul/nsMenuPopupFrame.cpp
+@@ -75,8 +75,11 @@ using mozilla::dom::XULButtonElement;
+ TimeStamp nsMenuPopupFrame::sLastKeyTime;
+ 
+ #ifdef MOZ_WAYLAND
++#  include "mozilla/StaticPrefs_widget.h"
+ #  include "mozilla/WidgetUtilsGtk.h"
+ #  define IS_WAYLAND_DISPLAY() mozilla::widget::GdkIsWaylandDisplay()
++#  define WAYLAND_POPUP_LAYERS() \
++    mozilla::StaticPrefs::widget_wayland_popup_layers()
+ extern mozilla::LazyLogModule gWidgetPopupLog;
+ #  define LOG_WAYLAND(...) \
+     MOZ_LOG(gWidgetPopupLog, mozilla::LogLevel::Debug, (__VA_ARGS__))
+@@ -84,6 +87,7 @@ extern mozilla::LazyLogModule gWidgetPopupLog;
+     MOZ_LOG(gWidgetPopupLog, mozilla::LogLevel::Verbose, (__VA_ARGS__))
+ #else
+ #  define IS_WAYLAND_DISPLAY() false
++#  define WAYLAND_POPUP_LAYERS() false
+ #  define LOG_WAYLAND(...)
+ #  define LOG_WAYLAND_VERBOSE(...)
+ #endif
+@@ -1623,7 +1627,7 @@ auto nsMenuPopupFrame::GetRects(const nsSize& aPrefSize) const -> Rects {
+   // If a panel has flip="none", don't constrain or flip it.
+   // Also, always do this for content shells, so that the popup doesn't extend
+   // outside the containing frame.
+-  if (mInContentShell || mFlip != FlipType::None) {
++  if (mInContentShell || mFlip != FlipType::None || WAYLAND_POPUP_LAYERS()) {
+     const Maybe<nsRect> constraintRect =
+         GetConstraintRect(result.mAnchorRect, rootScreenRect, popupLevel);
+ 
+@@ -1869,7 +1873,9 @@ Maybe<nsRect> nsMenuPopupFrame::GetConstraintRect(
+     // constrain them to the window area, see bug 1941237.
+     // TODO(emilio, stransky): Do we want to constrain other popups to the
+     // window area, if the window is big enough or maximized?
+-    if (mPopupType == PopupType::Tooltip) {
++    // With popup layers (no move-to-rect positioning by the compositor) all
++    // popups are placed by layout inside the window.
++    if (mPopupType == PopupType::Tooltip || WAYLAND_POPUP_LAYERS()) {
+       AddConstraint(aRootScreenRect);
+     }
+   } else {
+@@ -1915,8 +1921,9 @@ Maybe<nsRect> nsMenuPopupFrame::GetConstraintRect(
+   }
+ 
+   // Expand the allowable screen rect by the input margin (which can't be
+-  // interacted with).
+-  if (result) {
++  // interacted with). Not with Wayland popup layers: the whole popup window,
++  // margins included, has to be inside the main window.
++  if (result && !WAYLAND_POPUP_LAYERS()) {
+     const nscoord inputMargin =
+         StyleUIReset()->mMozWindowInputRegionMargin.ToAppUnits();
+     result->Inflate(inputMargin);
+diff --git a/modules/libpref/init/StaticPrefList.yaml b/modules/libpref/init/StaticPrefList.yaml
+index 3ec244a..bb85249 100644
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -20472,6 +20472,16 @@
+   value: true
+   mirror: always
+ 
++# Popups as window-sized surface layers, for compositors without
++# wl_subcompositor that stretch every additional surface to the size of the
++# main window (webOS). Layout constrains all popups to the window and they are
++# rendered in software at their offset inside a window-sized buffer.
++# Set on the default branch at startup when wl_subcompositor is missing.
++- name: widget.wayland.popup-layers
++  type: bool
++  value: false
++  mirror: always
++
+ # Enable experimental xx-fractional-scale-v2
+ - name: widget.wayland.coordinates-scale.enabled
+   type: RelaxedAtomicBool
+diff --git a/widget/gtk/MozContainerWayland.cpp b/widget/gtk/MozContainerWayland.cpp
+index c1d86f9..909d18b 100644
+--- a/widget/gtk/MozContainerWayland.cpp
++++ b/widget/gtk/MozContainerWayland.cpp
+@@ -53,6 +53,7 @@
+ #include <wayland-egl.h>
+ 
+ #include "mozilla/gfx/gfxVars.h"
++#include "mozilla/layers/CompositorBridgeChild.h"
+ #include "mozilla/StaticPrefs_widget.h"
+ #include "nsGtkUtils.h"
+ #include "nsWaylandDisplay.h"
+@@ -258,6 +259,15 @@ static bool moz_container_wayland_ensure_surface(MozContainer* container,
+   // We're set so run map callback now
+   surface->RunMapCallbackLocked(lock);
+ 
++  // Popup layers: nothing else repaints a re-shown popup, and its buffer was
++  // detached on hide (see nsWindowWayland::WaylandPopupUpdateLayer).
++  if (StaticPrefs::widget_wayland_popup_layers() && window->IsPopup()) {
++    if (mozilla::layers::CompositorBridgeChild* renderer =
++            window->GetRemoteRenderer()) {
++      renderer->SendForcePresent(mozilla::wr::RenderReasons::WIDGET);
++    }
++  }
++
+   return true;
+ }
+ 
+diff --git a/widget/gtk/WaylandBuffer.cpp b/widget/gtk/WaylandBuffer.cpp
+index f2ef41c..a6e7d9d 100644
+--- a/widget/gtk/WaylandBuffer.cpp
++++ b/widget/gtk/WaylandBuffer.cpp
+@@ -197,6 +197,22 @@ already_AddRefed<gfx::DrawTarget> WaylandBufferSHM::Lock() {
+       mSize.ToUnknownSize(), BUFFER_BPP * mSize.width, GetSurfaceFormat());
+ }
+ 
++already_AddRefed<gfx::DrawTarget> WaylandBufferSHM::Lock(
++    const LayoutDeviceIntRect& aRect) {
++  LOGWAYLAND("WaylandBufferSHM::lock() [%p] rect [%d,%d] -> [%d x %d]\n",
++             (void*)this, aRect.x, aRect.y, aRect.width, aRect.height);
++  if (aRect.x < 0 || aRect.y < 0 || aRect.width <= 0 || aRect.height <= 0 ||
++      aRect.XMost() > mSize.width || aRect.YMost() > mSize.height) {
++    return nullptr;
++  }
++  unsigned char* data =
++      static_cast<unsigned char*>(mShmPool->GetImageData()) +
++      aRect.y * BUFFER_BPP * mSize.width + aRect.x * BUFFER_BPP;
++  return gfxPlatform::CreateDrawTargetForData(data, aRect.Size().ToUnknownSize(),
++                                              BUFFER_BPP * mSize.width,
++                                              GetSurfaceFormat());
++}
++
+ void WaylandBufferSHM::Clear() {
+   LOGWAYLAND("WaylandBufferSHM::Clear() [%p]\n", (void*)this);
+   memset(mShmPool->GetImageData(), 0xff,
+diff --git a/widget/gtk/WaylandBuffer.h b/widget/gtk/WaylandBuffer.h
+index 1d2c3b9..aba5dc8 100644
+--- a/widget/gtk/WaylandBuffer.h
++++ b/widget/gtk/WaylandBuffer.h
+@@ -104,8 +104,23 @@ class WaylandBufferSHM final : public WaylandBuffer {
+ 
+   void ReleaseWlBuffer();
+   already_AddRefed<gfx::DrawTarget> Lock() override;
++  // DrawTarget for aRect only (popup layers): it starts at aRect.TopLeft()
++  // and keeps the buffer's stride. aRect must lie inside the buffer.
++  already_AddRefed<gfx::DrawTarget> Lock(const LayoutDeviceIntRect& aRect);
+   void* GetImageData() override { return mShmPool->GetImageData(); }
+ 
++  // Popup layers: the content rect this buffer was drawn for. Buffers are
++  // only reused for the same rect, so no stale pixels show up elsewhere.
++  void SetLayerContentRect(const LayoutDeviceIntRect& aRect) {
++    mLayerContentRect = aRect;
++  }
++  const LayoutDeviceIntRect& GetLayerContentRect() const {
++    return mLayerContentRect;
++  }
++  bool IsMatchingLayerContentRect(const LayoutDeviceIntRect& aRect) const {
++    return mLayerContentRect == aRect;
++  }
++
+   gfx::SurfaceFormat GetSurfaceFormat() override {
+     return gfx::SurfaceFormat::B8G8R8A8;
+   }
+@@ -131,6 +146,7 @@ class WaylandBufferSHM final : public WaylandBuffer {
+   RefPtr<WaylandShmPool> mShmPool;
+ 
+   size_t mBufferAge = 0;
++  LayoutDeviceIntRect mLayerContentRect;
+ };
+ 
+ class WaylandBufferDMABUF final : public WaylandBuffer {
+diff --git a/widget/gtk/WaylandSurface.cpp b/widget/gtk/WaylandSurface.cpp
+index 471c148..0575516 100644
+--- a/widget/gtk/WaylandSurface.cpp
++++ b/widget/gtk/WaylandSurface.cpp
+@@ -141,6 +141,36 @@ void WaylandSurface::AdoptGdkSurface(GdkWindow* aToplevel) {
+   }
+ }
+ 
++void WaylandSurface::SetPopupLayerLocked(
++    const WaylandSurfaceLock& aProofOfLock, const LayoutDeviceIntRect& aRect,
++    const LayoutDeviceIntSize& aLayerSize) {
++  MOZ_DIAGNOSTIC_ASSERT(&aProofOfLock == mSurfaceLock);
++  LOGWAYLAND("WaylandSurface::SetPopupLayerLocked() [%d,%d] -> [%d x %d] layer [%d x %d]",
++             aRect.x, aRect.y, aRect.width, aRect.height, aLayerSize.width,
++             aLayerSize.height);
++  bool wasLayer = mIsPopupLayer;
++  mIsPopupLayer = true;
++  mPopupLayerOffset = aRect.TopLeft();
++  mPopupLayerSize = aLayerSize;
++  if (!wasLayer) {
++    // An opaque region at the popup size would cover the transparent layer
++    // at the main window's origin.
++    ClearOpaqueRegionLocked(aProofOfLock);
++  }
++}
++
++bool WaylandSurface::GetPopupLayerLocked(const WaylandSurfaceLock& aProofOfLock,
++                                         LayoutDeviceIntPoint* aOffset,
++                                         LayoutDeviceIntSize* aLayerSize) const {
++  MOZ_DIAGNOSTIC_ASSERT(&aProofOfLock == mSurfaceLock);
++  if (!mIsPopupLayer) {
++    return false;
++  }
++  *aOffset = mPopupLayerOffset;
++  *aLayerSize = mPopupLayerSize;
++  return true;
++}
++
+ WaylandSurface::~WaylandSurface() {
+   LOGWAYLAND("WaylandSurface::~WaylandSurface()");
+ 
+@@ -477,6 +507,9 @@ bool WaylandSurface::MapLocked(const WaylandSurfaceLock& aProofOfLock,
+   if (mIsDirectSurface) {
+     LOGWAYLAND(" direct surface, no subsurface");
+     mSubsurfaceDesync = true;
++    // Popup layers stop committing before Gtk+ hides them (see
++    // nsWindowWayland::HideWaylandPopupWindow).
++    mCommitAllowed = true;
+   } else {
+     if (!WaylandDisplayGet()->GetSubcompositor()) {
+       LOGWAYLAND("    Failed - missing wl_subcompositor!");
+@@ -771,6 +804,10 @@ void WaylandSurface::SetOpaqueRegionLocked(
+   if (!IsOpaqueRegionEnabled()) {
+     return;
+   }
++  if (mIsPopupLayer) {
++    ClearOpaqueRegionLocked(aProofOfLock);
++    return;
++  }
+ 
+   // Region should be in surface-logical coordinates, so we need to divide by
+   // the buffer scale. We use round-in in order to be safe with subpixels.
+@@ -1318,6 +1355,15 @@ void WaylandSurface::InvalidateRegionLocked(
+   MOZ_DIAGNOSTIC_ASSERT(mSurface);
+ 
+   if (!HasDamageBuffer(mSurface)) {
++    if (mIsPopupLayer && GetScale() == 1.0) {
++      // Layers are window-sized: damage only the popup, not the whole layer.
++      for (auto iter = aInvalidRegion.RectIter(); !iter.Done(); iter.Next()) {
++        gfx::IntRect r = iter.Get();
++        wl_surface_damage(mSurface, r.x, r.y, r.width, r.height);
++      }
++      mSurfaceNeedsCommit = true;
++      return;
++    }
+     InvalidateLocked(aProofOfLock);
+     return;
+   }
+diff --git a/widget/gtk/WaylandSurface.h b/widget/gtk/WaylandSurface.h
+index c7b05f4..e7dbe8a 100644
+--- a/widget/gtk/WaylandSurface.h
++++ b/widget/gtk/WaylandSurface.h
+@@ -44,6 +44,17 @@ class WaylandSurface final {
+   static bool IsDirectSurfaceMode();
+   void AdoptGdkSurface(GdkWindow* aToplevel);
+ 
++  // Popup layers (widget.wayland.popup-layers, webOS): the compositor stretches
++  // a popup surface to the size of the main window, so the popup gets buffers
++  // of aLayerSize and its content is drawn at aRect.TopLeft(). Set on the main
++  // thread, read by the renderer under the surface lock.
++  void SetPopupLayerLocked(const WaylandSurfaceLock& aProofOfLock,
++                           const LayoutDeviceIntRect& aRect,
++                           const LayoutDeviceIntSize& aLayerSize);
++  bool GetPopupLayerLocked(const WaylandSurfaceLock& aProofOfLock,
++                           LayoutDeviceIntPoint* aOffset,
++                           LayoutDeviceIntSize* aLayerSize) const;
++
+ #ifdef MOZ_LOGGING
+   nsAutoCString GetDebugTag() const;
+   void* GetLoggingWidget() const { return mLoggingWidget; };
+@@ -363,6 +374,9 @@ class WaylandSurface final {
+   void AssertCurrentThreadOwnsMutex();
+ 
+   void ForceCommit() { mSurfaceNeedsCommit = true; }
++  bool IsCommitAllowedLocked(const WaylandSurfaceLock& aProofOfLock) const {
++    return mCommitAllowed;
++  }
+   void SetCommitStateLocked(const WaylandSurfaceLock& aProofOfLock,
+                             bool aCommitAllowed) {
+     mCommitAllowed = aCommitAllowed;
+@@ -450,6 +464,9 @@ class WaylandSurface final {
+   // wl_surface setup/states
+   wl_surface* mSurface = nullptr;
+   bool mIsDirectSurface = false;
++  bool mIsPopupLayer = false;
++  LayoutDeviceIntPoint mPopupLayerOffset;
++  LayoutDeviceIntSize mPopupLayerSize;
+   mozilla::Atomic<bool, mozilla::Relaxed> mSurfaceNeedsCommit{false};
+   bool mCommitAllowed = true;
+ 
+diff --git a/widget/gtk/WindowSurfaceWaylandMultiBuffer.cpp b/widget/gtk/WindowSurfaceWaylandMultiBuffer.cpp
+index 1f96553..c8c880e 100644
+--- a/widget/gtk/WindowSurfaceWaylandMultiBuffer.cpp
++++ b/widget/gtk/WindowSurfaceWaylandMultiBuffer.cpp
+@@ -172,6 +172,28 @@ bool WindowSurfaceWaylandMB::MaybeUpdateWindowSize() {
+   return false;
+ }
+ 
++bool WindowSurfaceWaylandMB::MaybeUpdateLayer(
++    const WaylandSurfaceLock& aWaylandSurfaceLock) {
++  LayoutDeviceIntPoint offset;
++  LayoutDeviceIntSize layerSize;
++  bool isLayer = aWaylandSurfaceLock.GetWaylandSurface()->GetPopupLayerLocked(
++      aWaylandSurfaceLock, &offset, &layerSize);
++  if (isLayer == mIsLayer &&
++      (!isLayer || (offset == mLayerOffset && layerSize == mLayerSize))) {
++    return false;
++  }
++  mIsLayer = isLayer;
++  mLayerOffset = offset;
++  mLayerSize = layerSize;
++  return true;
++}
++
++bool WindowSurfaceWaylandMB::IsReusable(
++    const RefPtr<WaylandBufferSHM>& aBuffer) const {
++  return aBuffer->IsMatchingSize(BufferSize()) &&
++         (!mIsLayer || aBuffer->IsMatchingLayerContentRect(LayerContentRect()));
++}
++
+ already_AddRefed<DrawTarget> WindowSurfaceWaylandMB::Lock(
+     const LayoutDeviceIntRegion& aInvalidRegion) {
+   WaylandSurfaceLock lock(mWaylandSurface);
+@@ -189,25 +211,47 @@ already_AddRefed<DrawTarget> WindowSurfaceWaylandMB::Lock(
+ 
+   CollectPendingSurfaces(lock);
+ 
+-  if (MaybeUpdateWindowSize()) {
+-    LOGWAYLAND("  new window size [%d x %d]", mWindowSize.width,
+-               mWindowSize.height);
++  bool sizeChanged = MaybeUpdateWindowSize();
++  const bool wasLayer = mIsLayer;
++  const LayoutDeviceIntRect oldContentRect =
++      mIsLayer ? LayerContentRect() : LayoutDeviceIntRect();
++  if (MaybeUpdateLayer(lock) || sizeChanged) {
++    // WebRender only redraws what changed since the previous frame (a forced
++    // present doesn't change that), so when the popup just moved, the previous
++    // frame is copied to the new position (see HandlePartialUpdate()).
++    const bool moved = wasLayer && mIsLayer && !sizeChanged &&
++                       oldContentRect.Size() == LayerContentRect().Size();
++    LOGWAYLAND("  new window size [%d x %d] layer %d [%d,%d] [%d x %d]",
++               mWindowSize.width, mWindowSize.height, mIsLayer, mLayerOffset.x,
++               mLayerOffset.y, mLayerSize.width, mLayerSize.height);
+     if (mInProgressBuffer) {
+       ReturnBufferToPool(lock, mInProgressBuffer);
+       mInProgressBuffer = nullptr;
+     }
+-    if (mFrontBuffer) {
++    if (mFrontBuffer && moved) {
++      mFrontBufferMoved = true;
++    } else if (mFrontBuffer) {
+       ReturnBufferToPool(lock, mFrontBuffer);
+       mFrontBuffer = nullptr;
+     }
+     mAvailableBuffers.Clear();
+   }
+ 
++  if (mIsLayer && (LayerContentRect().IsEmpty() ||
++                   LayerContentRect().TopLeft() != mLayerOffset)) {
++    // The window starts outside the layer: drawing would need a negative
++    // origin. Skip the frame (a forced redraw follows a new geometry).
++    LOGWAYLAND("  layer content [%d,%d] [%d x %d] outside layer, skip frame",
++               mLayerOffset.x, mLayerOffset.y, mWindowSize.width,
++               mWindowSize.height);
++    return nullptr;
++  }
++
+   if (!mInProgressBuffer) {
+-    if (mFrontBuffer && !mFrontBuffer->IsAttached(lock)) {
++    if (mFrontBuffer && !mFrontBufferMoved && !mFrontBuffer->IsAttached(lock)) {
+       mInProgressBuffer = mFrontBuffer;
+     } else {
+-      mInProgressBuffer = ObtainBufferFromPool(lock, mWindowSize);
++      mInProgressBuffer = ObtainBufferFromPool(lock, BufferSize());
+       if (!mInProgressBuffer) {
+         return nullptr;
+       }
+@@ -217,9 +261,15 @@ already_AddRefed<DrawTarget> WindowSurfaceWaylandMB::Lock(
+       }
+     }
+     mFrontBuffer = nullptr;
++    mFrontBufferMoved = false;
+     mFrontBufferInvalidRegion.SetEmpty();
+   }
+ 
++  if (mIsLayer) {
++    mInProgressBuffer->SetLayerContentRect(LayerContentRect());
++    RefPtr<DrawTarget> dt = mInProgressBuffer->Lock(LayerContentRect());
++    return dt.forget();
++  }
+   RefPtr<DrawTarget> dt = mInProgressBuffer->Lock();
+   return dt.forget();
+ }
+@@ -228,15 +278,46 @@ void WindowSurfaceWaylandMB::HandlePartialUpdate(
+     const WaylandSurfaceLock& aWaylandSurfaceLock,
+     const LayoutDeviceIntRegion& aInvalidRegion) {
+   LayoutDeviceIntRegion copyRegion;
+-  if (mInProgressBuffer->GetBufferAge() == 2) {
++  if (mInProgressBuffer->GetBufferAge() == 2 && !mFrontBufferMoved) {
+     copyRegion.Sub(mFrontBufferInvalidRegion, aInvalidRegion);
+   } else {
+-    LayoutDeviceIntSize frontBufferSize = mFrontBuffer->GetSize();
++    LayoutDeviceIntSize frontBufferSize =
++        mIsLayer ? LayerContentRect().Size() : mFrontBuffer->GetSize();
+     copyRegion = LayoutDeviceIntRegion(LayoutDeviceIntRect(
+         0, 0, frontBufferSize.width, frontBufferSize.height));
+     copyRegion.SubOut(aInvalidRegion);
+   }
+ 
++  if (mIsLayer) {
++    // Source and destination are both limited to the clipped content.
++    copyRegion.AndWith(LayoutDeviceIntRect(LayoutDeviceIntPoint(),
++                                           LayerContentRect().Size()));
++  }
++  if (!copyRegion.IsEmpty() && mIsLayer) {
++    // Copy in window coordinates, from where the front buffer has the window
++    // (its own content rect: the old position after a move) to the current
++    // content rect. Both have the same size.
++    const LayoutDeviceIntPoint src =
++        mFrontBuffer->GetLayerContentRect().TopLeft();
++    int32_t stride = mLayerSize.width * BytesPerPixel(mFrontBuffer->GetSurfaceFormat());
++    const uint8_t* data =
++        (const uint8_t*)mFrontBuffer->GetShmPool()->GetImageData() +
++        src.y * stride + src.x * BytesPerPixel(mFrontBuffer->GetSurfaceFormat());
++    RefPtr<DataSourceSurface> dataSourceSurface =
++        mozilla::gfx::CreateDataSourceSurfaceFromData(
++            LayerContentRect().Size().ToUnknownSize(),
++            mFrontBuffer->GetSurfaceFormat(), data, stride);
++    RefPtr<DrawTarget> dt = mInProgressBuffer->Lock(LayerContentRect());
++    if (dataSourceSurface && dt) {
++      for (auto iter = copyRegion.RectIter(); !iter.Done(); iter.Next()) {
++        LayoutDeviceIntRect r = iter.Get();
++        dt->CopySurface(dataSourceSurface, r.ToUnknownRect(),
++                        gfx::IntPoint(r.x, r.y));
++      }
++    }
++    return;
++  }
++
+   if (!copyRegion.IsEmpty()) {
+     RefPtr<DataSourceSurface> dataSourceSurface =
+         mozilla::gfx::CreateDataSourceSurfaceFromData(
+@@ -279,8 +360,18 @@ void WindowSurfaceWaylandMB::Commit(
+   }
+ 
+   auto waylandSurface = aWaylandSurfaceLock.GetWaylandSurface();
++  if (mIsLayer && !waylandSurface->IsCommitAllowedLocked(aWaylandSurfaceLock)) {
++    // Gtk+ is unmapping the layer (see HideWaylandPopupWindow()); an attach
++    // now could be committed by Gtk+ after its NULL attach. Keep the frame.
++    LOGWAYLAND("  layer commits stopped, keep frame");
++    return;
++  }
++  LayoutDeviceIntRegion damage(aInvalidRegion);
++  if (mIsLayer) {
++    damage.MoveBy(mLayerOffset);
++  }
+   waylandSurface->InvalidateRegionLocked(aWaylandSurfaceLock,
+-                                         aInvalidRegion.ToUnknownRegion());
++                                         damage.ToUnknownRegion());
+   waylandSurface->AttachLocked(aWaylandSurfaceLock, mInProgressBuffer);
+   waylandSurface->CommitLocked(aWaylandSurfaceLock, /* force commit */ true,
+                                /* force flush */ true);
+@@ -316,7 +407,7 @@ void WindowSurfaceWaylandMB::ReturnBufferToPool(
+     const RefPtr<WaylandBufferSHM>& aBuffer) {
+   if (aBuffer->IsAttached(aWaylandSurfaceLock)) {
+     mPendingBuffers.AppendElement(aBuffer);
+-  } else if (aBuffer->IsMatchingSize(mWindowSize)) {
++  } else if (IsReusable(aBuffer)) {
+     mAvailableBuffers.AppendElement(aBuffer);
+   }
+   mInUseBuffers.RemoveElement(aBuffer);
+@@ -326,7 +417,9 @@ void WindowSurfaceWaylandMB::EnforcePoolSizeLimit(
+     const WaylandSurfaceLock& aWaylandSurfaceLock) {
+   // Enforce the pool size limit, removing least-recently-used entries as
+   // necessary.
+-  while (mAvailableBuffers.Length() > BACK_BUFFER_NUM) {
++  // Layer buffers are window-sized: keep at most one spare.
++  const size_t poolLimit = mIsLayer ? 1 : BACK_BUFFER_NUM;
++  while (mAvailableBuffers.Length() > poolLimit) {
+     mAvailableBuffers.RemoveElementAt(0);
+   }
+ 
+@@ -340,7 +433,7 @@ void WindowSurfaceWaylandMB::CollectPendingSurfaces(
+     const WaylandSurfaceLock& aWaylandSurfaceLock) {
+   mPendingBuffers.RemoveElementsBy([&](auto& buffer) {
+     if (!buffer->IsAttached(aWaylandSurfaceLock)) {
+-      if (buffer->IsMatchingSize(mWindowSize)) {
++      if (IsReusable(buffer)) {
+         mAvailableBuffers.AppendElement(std::move(buffer));
+       }
+       return true;
+diff --git a/widget/gtk/WindowSurfaceWaylandMultiBuffer.h b/widget/gtk/WindowSurfaceWaylandMultiBuffer.h
+index 9528c2b..9cf6275 100644
+--- a/widget/gtk/WindowSurfaceWaylandMultiBuffer.h
++++ b/widget/gtk/WindowSurfaceWaylandMultiBuffer.h
+@@ -56,6 +56,20 @@ class WindowSurfaceWaylandMB : public WindowSurface {
+   void IncrementBufferAge(const WaylandSurfaceLock& aWaylandSurfaceLock);
+   // Return true if window size was updated.
+   bool MaybeUpdateWindowSize();
++  // Popup layers (see WaylandSurface::SetPopupLayerLocked): buffers have the
++  // layer size and the window content is drawn at mLayerOffset.
++  // Return true if the layer geometry changed.
++  bool MaybeUpdateLayer(const WaylandSurfaceLock& aWaylandSurfaceLock);
++  LayoutDeviceIntSize BufferSize() const {
++    return mIsLayer ? mLayerSize : mWindowSize;
++  }
++  // The part of the window inside the layer. Popups may reach past its right
++  // or bottom edge by their (invisible) margins; that part is clipped.
++  LayoutDeviceIntRect LayerContentRect() const {
++    return LayoutDeviceIntRect(mLayerOffset, mWindowSize)
++        .Intersect(LayoutDeviceIntRect(LayoutDeviceIntPoint(), mLayerSize));
++  }
++  bool IsReusable(const RefPtr<WaylandBufferSHM>& aBuffer) const;
+ 
+   RefPtr<nsWindow> mWindow;
+   RefPtr<WaylandSurface> mWaylandSurface;
+@@ -64,6 +78,12 @@ class WindowSurfaceWaylandMB : public WindowSurface {
+   // reference it.
+   GtkCompositorWidget* mCompositorWidget;
+   LayoutDeviceIntSize mWindowSize;
++  bool mIsLayer = false;
++  // The layer moved (same content size): mFrontBuffer holds the previous frame
++  // at its old offset and is only a copy source for the next buffer.
++  bool mFrontBufferMoved = false;
++  LayoutDeviceIntPoint mLayerOffset;
++  LayoutDeviceIntSize mLayerSize;
+ 
+   RefPtr<WaylandBufferSHM> mInProgressBuffer;
+   RefPtr<WaylandBufferSHM> mFrontBuffer;
+diff --git a/widget/gtk/nsWaylandDisplay.cpp b/widget/gtk/nsWaylandDisplay.cpp
+index c385227..63947f4 100644
+--- a/widget/gtk/nsWaylandDisplay.cpp
++++ b/widget/gtk/nsWaylandDisplay.cpp
+@@ -1312,7 +1312,9 @@ void nsWaylandDisplay::Init() {
+   MOZ_RELEASE_ASSERT(GetShm(), "We're missing shm interface!");
+   MOZ_RELEASE_ASSERT(GetCompositor(), "We're missing compositor interface!");
+   if (!GetSubcompositor()) {
+-    // webOS: WaylandSurface renders directly to Gtk+ toplevel surfaces.
++    // webOS: WaylandSurface renders directly to Gtk+ toplevel surfaces, and
++    // popups become window-sized layers: the webOS package enables
++    // widget.wayland.popup-layers (prefs aren't available this early).
+     NS_WARNING("Missing subcompositor interface, using direct surfaces!");
+   }
+   if (!GetViewporter()) {
+diff --git a/widget/gtk/nsWindow.cpp b/widget/gtk/nsWindow.cpp
+index 7f696ff..6c0ca1e 100644
+--- a/widget/gtk/nsWindow.cpp
++++ b/widget/gtk/nsWindow.cpp
+@@ -666,6 +666,14 @@ bool nsWindow::WidgetTypeSupportsAcceleration() {
+   if (IsSmallPopup() || mIsDragPopup) {
+     return false;
+   }
++#ifdef MOZ_WAYLAND
++  // Popup layers are drawn at an offset inside a window-sized SHM buffer,
++  // which only the software path supports.
++  if (mWindowType == WindowType::Popup &&
++      StaticPrefs::widget_wayland_popup_layers()) {
++    return false;
++  }
++#endif
+   if (mWindowType == WindowType::Popup) {
+     return HasRemoteContent();
+   }
+diff --git a/widget/gtk/nsWindowWayland.cpp b/widget/gtk/nsWindowWayland.cpp
+index d910d1f..97d65d4 100644
+--- a/widget/gtk/nsWindowWayland.cpp
++++ b/widget/gtk/nsWindowWayland.cpp
+@@ -21,6 +21,7 @@
+ #include "WaylandVsyncSource.h"
+ #include "WidgetUtilsGtk.h"
+ #include "mozilla/gfx/Logging.h"
++#include "mozilla/layers/CompositorBridgeChild.h"
+ #include "mozilla/layers/WebRenderLayerManager.h"
+ #include "mozilla/PresShell.h"
+ #include "mozilla/Preferences.h"
+@@ -28,6 +29,8 @@
+ #include "mozilla/VsyncDispatcher.h"
+ #include "nsGtkKeyUtils.h"
+ #include "nsWaylandDisplay.h"
++#include "WaylandSurface.h"
++#include "WaylandSurfaceLock.h"
+ 
+ using namespace mozilla;
+ using namespace mozilla::gfx;
+@@ -830,8 +833,65 @@ void nsWindowWayland::WaylandPopupPrepareForMove() {
+ // Plain popup move on Wayland - simply place popup on given location.
+ // We can't just call gtk_window_move() as it's not effective on visible
+ // popups.
++void nsWindowWayland::WaylandPopupUpdateLayer(const DesktopIntPoint& aOrigin) {
++  // nsWindowWayland::mSurface shadows nsWindow::mSurface and is never set;
++  // use the window's WaylandSurface.
++  RefPtr<WaylandSurface> surface = GetWaylandSurface();
++  if (!StaticPrefs::widget_wayland_popup_layers() || !surface || !IsPopup()) {
++    return;
++  }
++  nsWindow* toplevel = this;
++  while (toplevel && toplevel->IsPopup()) {
++    toplevel = toplevel->AsWayland() ? toplevel->AsWayland()->GetEffectiveParent()
++                                     : nullptr;
++  }
++  if (!toplevel) {
++    LOG("nsWindowWayland::WaylandPopupUpdateLayer() no toplevel");
++    return;
++  }
++  const int scale = GdkCeiledScaleFactor();
++  LayoutDeviceIntRect rect(LayoutDeviceIntPoint(aOrigin.x * scale, aOrigin.y * scale),
++                           GetClientSize());
++  // The layer has the size of the toplevel's surface (the group root).
++  GdkWindow* toplevelGdkWindow = toplevel->GetToplevelGdkWindow();
++  if (!toplevelGdkWindow) {
++    return;
++  }
++  LayoutDeviceIntSize layerSize(gdk_window_get_width(toplevelGdkWindow) * scale,
++                                gdk_window_get_height(toplevelGdkWindow) * scale);
++  LOG("nsWindowWayland::WaylandPopupUpdateLayer() [%d,%d] -> [%d x %d] layer [%d x %d]",
++      rect.x, rect.y, rect.width, rect.height, layerSize.width,
++      layerSize.height);
++
++  // GDK: pointer coordinates and the input region (surface coordinates)
++  if (GdkWindow* gdkWindow = GetToplevelGdkWindow()) {
++    g_object_set_data(G_OBJECT(gdkWindow), "webos-layer", GINT_TO_POINTER(1));
++    g_object_set_data(G_OBJECT(gdkWindow), "webos-layer-x",
++                      GINT_TO_POINTER(aOrigin.x.value));
++    g_object_set_data(G_OBJECT(gdkWindow), "webos-layer-y",
++                      GINT_TO_POINTER(aOrigin.y.value));
++  }
++
++  bool changed;
++  {
++    WaylandSurfaceLock lock(surface);
++    LayoutDeviceIntPoint offset;
++    LayoutDeviceIntSize oldLayerSize;
++    changed = !surface->GetPopupLayerLocked(lock, &offset, &oldLayerSize) ||
++              offset != rect.TopLeft() || oldLayerSize != layerSize;
++    surface->SetPopupLayerLocked(lock, rect, layerSize);
++  }
++  // The renderer only draws what changed; at a new offset everything did.
++  if (changed && surface->IsMapped()) {
++    if (CompositorBridgeChild* remoteRenderer = GetRemoteRenderer()) {
++      remoteRenderer->SendForcePresent(wr::RenderReasons::WIDGET);
++    }
++  }
++}
++
+ void nsWindowWayland::WaylandPopupMovePlain(int aX, int aY) {
+   LOG("nsWindowWayland::WaylandPopupMovePlain(%d, %d)", aX, aY);
++  WaylandPopupUpdateLayer(DesktopIntPoint(aX, aY) + WaylandGetParentPosition());
+ 
+   // We can directly move only popups based on wl_subsurface type.
+   MOZ_DIAGNOSTIC_ASSERT(gtk_window_get_type_hint(GTK_WINDOW(mShell)) ==
+@@ -1044,6 +1104,10 @@ void nsWindowWayland::UpdateWaylandPopupHierarchy() {
+   nsWindowWayland* popup = changedPopup;
+   while (popup) {
+     const bool useMoveToRect = [&] {
++      if (StaticPrefs::widget_wayland_popup_layers()) {
++        // Popup layers are positioned by layout (no xdg_popup positioner).
++        return false;
++      }
+       if (!StaticPrefs::widget_wayland_use_move_to_rect_AtStartup()) {
+         return false;  // Not available.
+       }
+@@ -1160,6 +1224,9 @@ bool nsWindowWayland::WaylandPopupRemoveNegativePosition(int* aX, int* aY) {
+ void nsWindowWayland::ShowWaylandPopupWindow() {
+   LOG("nsWindowWayland::ShowWaylandPopupWindow. Expected to see visible.");
+   MOZ_ASSERT(IsWaylandPopup());
++  // mClientArea: for untracked popups the position clamped by
++  // WaylandPopupSetDirectPosition(), otherwise the last move request.
++  WaylandPopupUpdateLayer(mClientArea.TopLeft());
+ 
+   if (!mPopupTrackInHierarchy) {
+     LOG("  popup is not tracked in popup hierarchy, show it now");
+@@ -1228,6 +1295,14 @@ void nsWindowWayland::HideWaylandPopupWindow(bool aTemporaryHide,
+ 
+   // Hide only visible popups or popups closed pernamently.
+   if (visible) {
++    RefPtr<WaylandSurface> surface = GetWaylandSurface();
++    if (surface && StaticPrefs::widget_wayland_popup_layers()) {
++      // Gtk+ detaches the layer before MozContainer unmaps our surface; a
++      // renderer commit in between would show a detached, window-sized
++      // surface. WaylandSurface::MapLocked() allows commits again.
++      WaylandSurfaceLock lock(surface);
++      surface->SetCommitStateLocked(lock, false);
++    }
+     gtk_widget_hide(mShell);
+ 
+     // If there's pending Move-To-Rect callback and we hide the popup
+@@ -1801,6 +1876,7 @@ void nsWindowWayland::WaylandPopupSetDirectPosition() {
+   mClientArea = newRect;
+ 
+   if (mIsDragPopup) {
++    WaylandPopupUpdateLayer(newRect.TopLeft());
+     gtk_window_move(GTK_WINDOW(mShell), newRect.x, newRect.y);
+     gtk_window_resize(GTK_WINDOW(mShell), newRect.width, newRect.height);
+     // DND window is placed inside container so we need to make hard size
+@@ -1841,6 +1917,7 @@ void nsWindowWayland::WaylandPopupSetDirectPosition() {
+   }
+ 
+   LOG("  set position [%d, %d]\n", pos.x.value, pos.y.value);
++  WaylandPopupUpdateLayer(pos);
+   gtk_window_move(GTK_WINDOW(mShell), pos.x, pos.y);
+ 
+   LOG("  set size [%d, %d]\n", newRect.width, newRect.height);
+diff --git a/widget/gtk/nsWindowWayland.h b/widget/gtk/nsWindowWayland.h
+index 4eb2530..a40ac59 100644
+--- a/widget/gtk/nsWindowWayland.h
++++ b/widget/gtk/nsWindowWayland.h
+@@ -184,6 +184,10 @@ class nsWindowWayland final : public nsWindow {
+   void WaylandPopupPrepareForMove();
+   void WaylandPopupMoveImpl();
+   void WaylandPopupMovePlain(int aX, int aY);
++  // Popup layers (widget.wayland.popup-layers): tell GDK and the renderer
++  // where the popup is drawn inside its window-sized layer. aOrigin is the
++  // popup position relative to the toplevel.
++  void WaylandPopupUpdateLayer(const DesktopIntPoint& aOrigin);
+   bool WaylandPopupRemoveNegativePosition(int* aX = nullptr, int* aY = nullptr);
+   bool WaylandPopupCheckAndGetAnchor(GdkRectangle* aPopupAnchor,
+                                      GdkPoint* aOffset);

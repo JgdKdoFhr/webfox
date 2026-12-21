@@ -47,7 +47,7 @@ export)
   fi
   mkdir -p "$PATCHES"
   rm -f "$PATCHES"/*.patch
-  G format-patch -q --zero-commit --no-signature --no-stat -o "$PATCHES" pristine..HEAD
+  G format-patch -q --no-numbered --zero-commit --no-signature --no-stat -o "$PATCHES" pristine..HEAD
   ls "$PATCHES"
   ;;
 sync)
