@@ -486,6 +486,19 @@ edit(W, "  g_return_if_fail (!foreign_destroy);\n\n  gdk_wayland_window_hide_sur
      "  if (is_external_surface (window))\n"
      "    GDK_WINDOW_IMPL_WAYLAND (window->impl)->display_server.wl_surface = NULL;\n}\n")
 
+# no wl_subcompositor (webOS): GDK maps transient temp windows (tooltips) as subsurfaces and dereferences the missing
+# subcompositor -> map them as (webOS) popups instead
+edit(W, "should_map_as_subsurface (GdkWindow *window)\n{\n  GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);\n\n",
+     "should_map_as_subsurface (GdkWindow *window)\n{\n  GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);\n\n"
+     "  if (!GDK_WAYLAND_DISPLAY (gdk_window_get_display (window))->subcompositor)\n"
+     "    return FALSE;\n\n")
+edit(W, "  /* Ideally, popup would be temp windows with a parent and grab */\n  if (GDK_WINDOW_TYPE (window) == GDK_WINDOW_TEMP)\n    {\n",
+     "  /* Ideally, popup would be temp windows with a parent and grab */\n  if (GDK_WINDOW_TYPE (window) == GDK_WINDOW_TEMP)\n    {\n"
+     "      /* without subsurfaces (webOS), a temp window with a parent (tooltip) can only be a popup */\n"
+     "      if (impl->transient_for &&\n"
+     "          !GDK_WAYLAND_DISPLAY (gdk_window_get_display (window))->subcompositor)\n"
+     "        return TRUE;\n\n")
+
 # ---------------------------------------------------------------- diff
 lines = []
 for root, _, files in os.walk(mod):
