@@ -109,6 +109,9 @@ int main(int argc, char **argv) {
   setenv("XDG_CONFIG_HOME", p, 1);
 
   if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
+  /* No window decorations: Firefox's client-side titlebar re-creates the toplevel GdkWindow (new wl_surface) after
+   * the direct-surface mode has taken over the first one -> the TV shows the new, empty surface (black screen). */
+  setenv("MOZ_GTK_TITLEBAR_DECORATION", "none", 0);
   /* webOS doesn't set it (clients use the default socket); Firefox requires it */
   if (!getenv("WAYLAND_DISPLAY")) setenv("WAYLAND_DISPLAY", "wayland-0", 1);
   setenv("GDK_BACKEND", "wayland", 1);
@@ -142,6 +145,21 @@ int main(int argc, char **argv) {
   setenv("MOZ_DISABLE_UTILITY_SANDBOX", "1", 0);
   setenv("MOZ_CRASHREPORTER_DISABLE", "1", 1);
   if (!getenv("MOZ_LOG")) setenv("MOZ_LOG", "Widget:3,WidgetWayland:3", 1);
+
+  /* development hook: extra KEY=VALUE lines (logging, experiments) from the developer-mode temp dir */
+  {
+    FILE *f = fopen("/media/developer/temp/webfox-debug.env", "r");
+    char line[1024];
+    while (f && fgets(line, sizeof line, f)) {
+      char *eq = strchr(line, '=');
+      line[strcspn(line, "\r\n")] = 0;
+      if (line[0] == '#' || !eq) continue;
+      *eq = 0;
+      setenv(line, eq + 1, 1);
+      logmsg("debug env: %s=%s", line, eq + 1);
+    }
+    if (f) fclose(f);
+  }
 
   char profile[PATH_MAX], fx[PATH_MAX];
   snprintf(profile, sizeof profile, "%s/profile", home);

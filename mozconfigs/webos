@@ -25,7 +25,9 @@ export CXX="$MOZBUILD_STATE_PATH/clang/bin/clang++ --gcc-install-dir=$WEBOS_GCC_
 # Rust has no softfp Linux target: armv7-unknown-linux-gnueabi is soft-float (no FPU instructions at all, and
 # NEON code like qcms fails in LLVM). Enable VFP/NEON while keeping the soft-float calling convention = softfp,
 # which matches the C/C++ side. (rustc warns that these target features are unstable.)
-export RUSTFLAGS="-C target-feature=-soft-float,+vfp3,+neon"
+# getrandom: glibc 2.24 has no getrandom() and the TV has no /dev/random (only /dev/urandom), so the crate's
+# default fallback fails. linux_raw calls the getrandom syscall directly (kernel 4.4 has it).
+export RUSTFLAGS="-C target-feature=-soft-float,+vfp3,+neon --cfg getrandom_backend=\"linux_raw\""
 export PKG_CONFIG="$FXW_ROOT/.tools/bin/webos-pkg-config"
 
 # Wayland only (webOS has no X11); fullscreen kiosk-style window
