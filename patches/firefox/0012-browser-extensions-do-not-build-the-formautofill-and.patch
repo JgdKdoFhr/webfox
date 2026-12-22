@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:08:44 +0100
+Subject: [PATCH] browser/extensions: do not build the formautofill and
+ pictureinpicture add-ons (webOS)
+
+formautofill saves and fills addresses and credit cards. On a shared TV,
+saved cards would be open to anyone using it: Linux has no system login prompt
+(OSKeyStore, bug 1527745). pictureinpicture only carries site fixes for
+Picture-in-Picture, which webOS cannot show (one full-screen window per app)
+and which is off by prefs. Both are built-in add-ons that start with the
+browser. The shared autofill modules in toolkit/components/formautofill stay
+(settings, migration and profiles import them), and the password manager is
+separate. webfox sets extensions.formautofill.{addresses,creditCards}.supported
+to "off", so the settings hide the autofill sections.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/browser/extensions/moz.build b/browser/extensions/moz.build
+index 132b4d3..806b247 100644
+--- a/browser/extensions/moz.build
++++ b/browser/extensions/moz.build
+@@ -3,9 +3,7 @@
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+ DIRS += [
+-    "formautofill",
+     "webcompat",
+-    "pictureinpicture",
+     "newtab",
+ ]
+ 

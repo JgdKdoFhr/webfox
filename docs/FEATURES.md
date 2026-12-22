@@ -80,7 +80,7 @@ Firefox ESR, but most of it is not tested on a TV yet.
 | Feature | What you notice | Why | Back on? |
 |---|---|---|---|
 | DRM-protected video (Netflix, Disney+, Prime Video and others in the browser) | Does not play | Firefox supports the Widevine DRM module on Linux only on x86 PCs; the TV is 32-bit ARM | build (Firefox does not offer it for this platform) |
-| Picture-in-Picture | No Picture-in-Picture button on videos | webOS shows an app as one full-screen window, so a floating video window is not possible; it also costs memory | about:config: `media.videocontrols.picture-in-picture.enabled`, `media.videocontrols.picture-in-picture.video-toggle.enabled` (the video would not float) |
+| Picture-in-Picture | No Picture-in-Picture button on videos | webOS shows an app as one full-screen window, so a floating video window is not possible; it also costs memory. Its add-on with site fixes is not built | build (the `pictureinpicture` add-on); about:config: `media.videocontrols.picture-in-picture.enabled`, `media.videocontrols.picture-in-picture.video-toggle.enabled` (the video would not float) |
 | Plugin downloads (OpenH264, Widevine) | Nothing visible | OpenH264 is only used by video calls (not built, see below); Widevine is not available for the TV | build: `media.gmp-provider.enabled`, `media.gmp-manager.updateEnabled`, `media.gmp-gmpopenh264.enabled` |
 | Video buffer | Videos buffer up to 30 seconds ahead (Firefox: 60); streaming sites keep up to 50 MB of video and 10 MB of audio (Firefox: 150 and 20 MB); the media cache is 32 MB (Firefox: 500 MB). On slow connections videos may pause more often | Memory and the TV's small flash storage | about:config: `media.cache_size`, `media.cache_readahead_limit`, `media.mediasource.eviction_threshold.video`, `media.mediasource.eviction_threshold.audio`, *memory* |
 
@@ -114,6 +114,7 @@ Firefox ESR, but most of it is not tested on a TV yet.
 | Trending searches | Opening the empty address bar shows no trending search terms; suggestions while you type stay | Privacy: they are fetched from your search engine before you type anything | Settings, Search: "Trending search suggestions"; about:config: `browser.urlbar.suggest.trending` |
 | Add-on recommendations | No recommendations in the add-ons manager | Privacy | about:config: `extensions.getAddons.showPane`, `extensions.htmlaboutaddons.recommendations.enabled`, `extensions.getAddons.cache.enabled`, `browser.discovery.enabled` |
 | Feature and add-on tips | No tips about Firefox features or add-ons | Privacy | about:config: `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons`, `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features` |
+| Address and credit-card autofill | Firefox does not offer to save or fill addresses and payment cards, and the settings have no such sections; saved passwords and form history still work | Shared TV: Linux has no system login prompt, so saved cards would be open to anyone using the TV; startup time | build (the `formautofill` add-on is not built); settings: `extensions.formautofill.addresses.supported`, `extensions.formautofill.creditCards.supported` |
 | Profile backups | No backup section in the settings | Not useful on a TV; memory and flash storage | about:config: `browser.backup.enabled`, `browser.backup.archive.enabled`, `browser.backup.restore.enabled` |
 | Several profiles (profile switcher) | No profile switcher | Startup time | about:config: `browser.profiles.enabled` |
 | "Copy Clean Link" | Not in the context menu | Startup time; copy and paste does not work on the TV anyway | about:config: `privacy.query_stripping.strip_on_share.enabled` |
@@ -160,7 +161,9 @@ These change sizes and internals but nothing you can see.
   build: `--disable-tests`, `--disable-debug`, `--disable-elf-hack` (crashes on the TV); removed test programs
   `vaapitest`, `vulkantest` (the TV has neither VA-API nor Vulkan) and `gmp-clearkey` (a test DRM module)
 - **Startup trims** (`webfox.cfg`): Firefox's fallback list for blocked Mozilla domains, its Remote Settings list of
-  unknown link schemes, and the profile switcher's command-line handler are not started
+  unknown link schemes, the profile switcher's command-line handler and Normandy (studies and rollouts, off anyway)
+  are not started. The telemetry environment is not collected at startup: Firefox only uses it for crash reports, and
+  webfox has no crash reporter (patch 0011)
 
 ## For contributors
 

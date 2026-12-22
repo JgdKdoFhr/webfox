@@ -20,6 +20,16 @@ OUT=$FXW_ROOT/build/ipk
 STRIP=$WEBOS_SDK/bin/$WEBOS_TRIPLE-strip
 
 echo "== mach package"
+# Built-in add-ons a patch stopped building (0009, 0012) stay in dist/bin of an incremental build, and mach package
+# would pack them into omni.ja unused. Keep only those built_in_addons.json lists. (The folders hold links into the
+# source tree; rm removes the links, not the sources.)
+B=$OBJ/dist/bin/browser/chrome/browser
+[[ -s $B/content/browser/built_in_addons.json ]] || { echo "missing $B/content/browser/built_in_addons.json"; exit 1; }
+for d in "$B"/builtin-addons/*/; do
+  d=${d%/}
+  grep -q "resource://builtin-addons/${d##*/}/" "$B/content/browser/built_in_addons.json" \
+    || { echo "dropping stale built-in add-on ${d##*/}"; rm -rf "$d"; }
+done
 (cd "$FXW_SRC" && MOZCONFIG=$FXW_ROOT/mozconfigs/webos ./mach --no-interactive package >"$FXW_ROOT/build/logs/package-webos.log" 2>&1) \
   || { tail -20 "$FXW_ROOT/build/logs/package-webos.log"; exit 1; }
 
@@ -168,6 +178,9 @@ pref("media.gmp-manager.updateEnabled", false);
 pref("media.gmp-gmpopenh264.enabled", false);
 pref("media.videocontrols.picture-in-picture.enabled", false);
 pref("media.videocontrols.picture-in-picture.video-toggle.enabled", false);
+// address and credit-card autofill: the add-on is not built (patch 0012, #39); "off" hides the settings sections
+pref("extensions.formautofill.addresses.supported", "off");
+pref("extensions.formautofill.creditCards.supported", "off");
 pref("browser.backup.enabled", false);
 pref("browser.backup.archive.enabled", false);   // hides "create backup" and "restore" in the settings
 pref("browser.backup.restore.enabled", false);   // (backup.enabled only stops the background service)

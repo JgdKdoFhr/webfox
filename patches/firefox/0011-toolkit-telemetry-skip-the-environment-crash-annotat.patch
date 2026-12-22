@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:08:43 +0100
+Subject: [PATCH] toolkit/telemetry: skip the environment crash annotation
+ without a crash reporter
+
+TelemetryStartup builds the full telemetry environment at profile-after-change
+only to attach it to crash reports. That forces TelemetryEnvironment to gather
+all of its data during startup, before the first window is painted (about
+139 ms in a startup profile on a webOS TV). Builds without the crash reporter
+cannot use the annotation, so skip it there.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/toolkit/components/telemetry/TelemetryStartup.sys.mjs b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+index 69189be..1db04aa 100644
+--- a/toolkit/components/telemetry/TelemetryStartup.sys.mjs
++++ b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+@@ -2,6 +2,8 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
++
+ const lazy = {};
+ 
+ ChromeUtils.defineESModuleGetters(lazy, {
+@@ -23,7 +25,9 @@ TelemetryStartup.prototype.observe = function (aSubject, aTopic) {
+     // In the content process, this is done in ContentProcessSingleton.js.
+     lazy.TelemetryController.observe(null, aTopic, null);
+   }
+-  if (aTopic == "profile-after-change") {
++  // The environment is only used as a crash report annotation. Building it forces TelemetryEnvironment to collect
++  // all of its data during startup, before the first window is painted, so skip it without the crash reporter.
++  if (aTopic == "profile-after-change" && AppConstants.MOZ_CRASHREPORTER) {
+     annotateEnvironment();
+     lazy.TelemetryEnvironment.registerChangeListener(
+       "CrashAnnotator",
