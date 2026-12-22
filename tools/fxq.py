@@ -3,7 +3,7 @@
 
 Start the browser with FXW_MARIONETTE_PORT=2828 tools/run-desktop.sh, then e.g.
     tools/fxq.py gfx            renderer / GPU / WebGL
-    tools/fxq.py media          codec support (MediaSource.isTypeSupported) + audio backend
+    tools/fxq.py media          codecs: MediaSource types, smooth/hw at 720p/1080p, about:support codec table
     tools/fxq.py addon <url>    install an extension (xpi URL) through the AddonManager, report errors
     tools/fxq.py js '<code>'    run code in chrome context, prints the returned value
 """
@@ -63,16 +63,42 @@ return { compositor: win.windowUtils.layerManagerType, webgl,
 """
 
 MEDIA = r"""
-const win = Services.wm.getMostRecentWindow("navigator:browser");
-const MS = win.MediaSource;
-const t = {
-  "H.264 (mp4)": 'video/mp4; codecs="avc1.42E01E"', "AAC (mp4)": 'audio/mp4; codecs="mp4a.40.2"',
-  "VP9 (webm)": 'video/webm; codecs="vp9"', "AV1 (mp4)": 'video/mp4; codecs="av01.0.05M.08"',
-  "Opus (webm)": 'audio/webm; codecs="opus"' };
-const r = {}; for (const [k, v] of Object.entries(t)) r[k] = MS.isTypeSupported(v);
+const r = {};
 r.audioBackend = Services.prefs.getStringPref("media.cubeb.backend", "(default)");
 r.ffmpegVaapi = Services.prefs.getBoolPref("media.ffmpeg.vaapi.enabled", false);
+// about:support's codec table (SW/HW decoding per codec); filled once a decoder module has been created, so run
+// this after a page played or probed media (the "page" part below does that)
+try {
+  const gi = Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo);
+  r.codecSupport = (gi.CodecSupportInfo || "").split("\n").filter(Boolean);
+} catch (e) { r.codecSupport = "unavailable: " + e; }
 return r;
+"""
+
+# what a web page sees: MediaSource types, and MediaCapabilities (supported / smooth / power efficient) at 720p and
+# 1080p for the codecs YouTube uses (run in the selected tab: content context)
+MEDIA_PAGE = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const types = {
+    "H.264 (mp4)": 'video/mp4; codecs="avc1.4d4028"', "VP9 (webm)": 'video/webm; codecs="vp9"',
+    "AV1 (mp4)": 'video/mp4; codecs="av01.0.08M.08"', "AAC (mp4)": 'audio/mp4; codecs="mp4a.40.2"',
+    "Opus (webm)": 'audio/webm; codecs="opus"' };
+  const out = { mse: {}, capabilities: {} };
+  for (const [k, v] of Object.entries(types)) out.mse[k] = MediaSource.isTypeSupported(v);
+  for (const [k, v] of Object.entries(types)) {
+    if (!v.startsWith("video")) continue;
+    for (const [w, h, fps] of [[1280, 720, 30], [1920, 1080, 30], [1920, 1080, 60]]) {
+      try {
+        const i = await navigator.mediaCapabilities.decodingInfo({ type: "media-source",
+          video: { contentType: v, width: w, height: h, framerate: fps, bitrate: 5000000 } });
+        out.capabilities[`${k} ${h}p${fps}`] =
+          (i.supported ? "supported" : "unsupported") + (i.smooth ? ", smooth" : "") + (i.powerEfficient ? ", hw" : "");
+      } catch (e) { out.capabilities[`${k} ${h}p${fps}`] = "error " + e; }
+    }
+  }
+  return out;
+})().then(done, e => done("ERR " + e));
 """
 
 ADDON = r"""
@@ -98,7 +124,9 @@ def main():
     if what == "gfx":
         out = m.js(GFX)
     elif what == "media":
+        page = m.js(MEDIA_PAGE, context="content", asynchronous=True)
         out = m.js(MEDIA)
+        out["page"] = page
     elif what == "addon":
         out = m.js("(async () => {" + ADDON % json.dumps(sys.argv[2]) + "})()", asynchronous=True)
     elif what == "js":
