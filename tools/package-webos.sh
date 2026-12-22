@@ -49,6 +49,8 @@ cat > "$A/firefox/browser/defaults/preferences/webfox-webos.js" <<'PREFS'
 pref("widget.wayland.popup-layers", true);
 // the TV window is fullscreen for GTK; keep the toolbars visible (no F11-style autohide)
 pref("browser.fullscreen.autohide", false);
+// the Magic Remote has no right button: holding OK (the primary button) opens the context menu (#51)
+pref("ui.click_hold_context_menus", true);
 // webfox theme (Firefox patch 0010) for new profiles; WebfoxMemoryGuard switches existing profiles once (#27)
 pref("extensions.activeThemeID", "webfox-theme@webfox");
 // Memory: the TV has about 1 GB for apps, so few processes:

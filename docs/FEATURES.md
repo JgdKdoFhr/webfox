@@ -30,6 +30,13 @@ Firefox ESR, but most of it is not tested on a TV yet.
 - Downloads and file uploads
 - WebGL (on by default) and GPU rendering
 
+## Using webfox with the remote
+
+| What | How | Setting |
+|---|---|---|
+| Context menus (tabs, links, images, pages) | Hold OK for half a second; the Magic Remote has no right button | about:config: `ui.click_hold_context_menus` |
+| Moving around a page | The arrow keys scroll; moving from link to link is not possible yet (#48), use the pointer | |
+
 ## Tabs and memory
 
 | Feature | What you notice | Why | Back on? |
