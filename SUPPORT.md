@@ -6,6 +6,7 @@ reports stay actionable.
 | You want to... | Go to |
 |---|---|
 | ask a question, get help installing, share your experience | [Discussions - Q&A](../../discussions/categories/q-a) |
+| test webfox on your TV | [docs/TESTING.md](docs/TESTING.md) (private beta for now) |
 | report whether webfox (or a test spike) works on your TV model | [Device report](../../issues/new?template=device-report.yml) |
 | report a reproducible bug | [Bug report](../../issues/new?template=bug.yml) |
 | suggest a feature | [Discussions - Ideas](../../discussions/categories/ideas) first; it becomes an issue once it is concrete |

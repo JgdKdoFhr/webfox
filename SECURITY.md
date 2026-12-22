@@ -1,7 +1,7 @@
 # Security policy
 
-webfox is in early development: there are no releases for end users yet, and the security model (sandboxing, update
-mechanism) is not finished. Reports are still very welcome.
+webfox is in early development: there are no public releases yet (a private beta runs with a few testers), and the
+security model (sandboxing, update mechanism) is not finished. Reports are still very welcome.
 
 ## Reporting a vulnerability
 
@@ -29,11 +29,12 @@ will be kept informed, and credited in the advisory unless you prefer not to be.
 These are known and tracked; reports about them are not needed:
 
 - Firefox's process sandboxes are currently disabled on webOS (the app jail has no user namespaces); content
-  processes run with the app's permissions inside LG's jail.
-- webfox builds lag behind Firefox ESR security releases until the release automation exists. Do not use
-  development builds for sensitive browsing.
+  processes run with the app's permissions inside LG's jail. webfox says so in a warning bar at every start
+  ("Don't show again" hides it).
+- Firefox ESR security updates reach webfox with a delay: Renovate proposes each update, and every build is tested
+  on a TV before it is handed out. Do not use development builds for sensitive browsing.
 - Apps installed in Developer Mode run with the developer-mode app permissions LG grants; webfox cannot change that.
 
 ## Supported versions
 
-Only the latest commit on `main` (and, once they exist, the latest release) receives fixes.
+Only the latest commit on `main` and the latest beta or release build receive fixes.

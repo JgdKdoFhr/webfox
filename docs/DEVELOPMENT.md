@@ -12,7 +12,9 @@ direnv allow                   # in the repo root
 tools/fetch-tvroot.sh          # optional: copy runtime libs from your TV for qemu tests (stays local)
 ```
 
-Machine-specific settings (TV ssh alias, IPs) go in `.envrc.local` (git-ignored), e.g. `export FXW_TV_SSH=mytv`.
+Machine-specific settings go in `.envrc.local` (git-ignored), e.g. `export FXW_TV_SSH=mytv` (the TV's ssh alias),
+`FXW_BETA_OUT` (where `tools/beta-ipk.sh` puts tester IPKs) and `FXW_PRIVATE_PATTERNS` (strings that must never be
+in a package, such as your LAN addresses).
 
 | Path | Content | In git |
 |---|---|---|
@@ -27,9 +29,13 @@ Machine-specific settings (TV ssh alias, IPs) go in `.envrc.local` (git-ignored)
 `tests/run.py` starts a fresh headless desktop build and checks: page load, rendering, codecs (H.264/AAC/VP9/AV1/Opus),
 video playback, audio backend, uBlock Origin + Privacy Badger install from AMO, uBlock blocking a tracker, and total
 memory against the TV budget (`--memory-budget`, default 350 MB). Results: `build/test-out/results.json`.
-`tools/fxq.py` queries a running build (gfx, media, addon, js) via Marionette.
+`tools/fxq.py` queries a running build via Marionette: `gfx`, `media` (MediaSource types, whether 720p/1080p
+would play smoothly, about:support's codec table), `addon`, `js`.
 `tools/memguard-test.py` checks the tab limiter, memory watchdog and WebGL menu item (`webos/chrome/`) in a running
 build that has them installed (IPK, or `defaults/pref/autoconfig.js`, `webfox.cfg`, `webfox/` copied into the GRE dir).
+CI also runs `tools/check-features-doc.sh` (everything switched off is in docs/FEATURES.md) and
+`tools/check-patches.sh` (patch series apply, generated patches are current). `tools/beta-ipk.sh` prepares a
+tester IPK from a CI build (docs/MAINTAINING.md).
 
 ## Three ways to test
 
@@ -46,4 +52,13 @@ build that has them installed (IPK, or `defaults/pref/autoconfig.js`, `webfox.cf
 - Native dev apps: `appinfo.json` with `"type": "native"`, bundled libs in `lib/`, env `APPID`, launch params in `argv[1]`
 - Unrooted install: copy IPK to `/media/developer/temp`, call `com.webos.appInstallService/dev/install` via `luna-send-pub`
   (keep its stdin open: it exits on EOF)
-- RAM is the hard limit: ~350 MB free on a 2019 C9 while the TV runs
+- RAM is the hard limit: about 0.7-1 GB available to apps on a 2019 C9 (MemAvailable), shared with the TV's own
+  services; measure processes by PSS, summed RSS overstates
+- App ID `io.github.jgdkdofhr.webfox`. The app's own folder is not writable in Developer Mode: profile, caches and
+  config live in `/media/developer/temp/<app ID>`; the launcher logs to `/tmp/webfox.log` (`.1` = previous run)
+- Apps run as a different user than the developer-mode ssh login: from ssh you cannot kill them or read their
+  `/proc` details. Quit webfox through Marionette, or install an IPK of the same app (that closes it)
+- GTK theme: webfox ships `share/themes/webfox` and selects it with `etc/gtk-3.0/settings.ini` through
+  `XDG_CONFIG_DIRS`. If an `org.gnome.desktop.interface` schema were reachable, GDK would ignore settings.ini
+- With Marionette on, every page sees `navigator.webdriver = true` and YouTube stops after about a minute: switch
+  it off for video tests

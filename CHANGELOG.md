@@ -30,7 +30,8 @@ First build for testers. Firefox ESR 153.9.0. Tested on an LG OLED C9 (webOS 4.1
 ### Removed
 
 - Telemetry, studies, sponsored content, Firefox Suggest, Mozilla account and Sync, AI features, address and
-  credit-card autofill, Picture-in-Picture, download checks at Google, trending searches. Full list with reasons and
+  credit-card autofill, Picture-in-Picture, download checks at Google, trending searches, the address bar's group
+  headings ("Firefox Suggest" above your own bookmarks and history). Full list with reasons and
   how to switch things back on: [docs/FEATURES.md](docs/FEATURES.md).
 
 ### Known issues

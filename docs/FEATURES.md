@@ -4,7 +4,7 @@ webfox is Firefox ESR 153.9.0 for LG webOS TVs. A TV leaves about 1 GB of memory
 slower than a PC's, and webOS lacks some things a desktop has. So webfox switches some Firefox features off or makes
 them smaller. This page lists **every** one of them: what you notice, why, and whether you can switch it back on.
 
-Matches the current development version (webfox 0.1.0, tested on an LG OLED C9 with webOS TV 4.5). Anything not on this page is unchanged from
+Matches the current development version (webfox 0.2.0, tested on an LG OLED C9 with webOS TV 4.5). Anything not on this page is unchanged from
 Firefox ESR, but most of it is not tested on a TV yet.
 
 **"Back on?"** says how to undo something:

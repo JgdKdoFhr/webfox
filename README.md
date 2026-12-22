@@ -59,7 +59,7 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 - [x] GTK 3.24 stack cross-built for webOS; GTK window shows on the TV via the webOS shell patch — `spikes/gtk-hello`
 - [x] Firefox on the TV: pages, menus and popups, remote pointer, typing with the on-screen keyboard (M4)
 - [x] Memory strip-down: fewer processes, capped caches, tab limit, memory watchdog, slimmer build (M5)
-- [x] webfox branding and theme, version 0.1.0
+- [x] webfox branding and theme (browser and GTK), version 0.2.0 for the first testers
 - [ ] Faster startup (M6): first picture about 3.1 s after the browser process starts on the C9 (warm start), down from about 4.1 s
 - [ ] Privacy and security hardening: telemetry and studies removed from the build, connection audit (M7)
 - [x] uBlock Origin and Privacy Badger on the TV
@@ -86,12 +86,14 @@ tools/package-webos.sh            # IPK in build/ipk/
 On a TV in Developer Mode (its ssh alias goes in `.envrc.local`, e.g. `export FXW_TV_SSH=mytv`):
 
 ```sh
-tools/tv.sh install build/ipk/io.github.jgdkdofhr.webfox_0.1.0_arm.ipk
+tools/tv.sh install build/ipk/io.github.jgdkdofhr.webfox_0.2.0_arm.ipk   # version: deps/versions.env
 tools/tv.sh launch io.github.jgdkdofhr.webfox
 ```
 
 ## Community
 
+- Testing on your TV: [docs/TESTING.md](docs/TESTING.md) (private beta for now)
+- Changes per version: [CHANGELOG.md](CHANGELOG.md)
 - Questions and help: [Discussions](../../discussions), see [SUPPORT.md](SUPPORT.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md)
 - Security problems: privately, see [SECURITY.md](SECURITY.md)

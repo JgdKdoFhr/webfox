@@ -7,11 +7,11 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Where help is most useful right now
 
-- **Testing on other TVs**: install a test build or spike in Developer Mode and file a
-  [device report](../../issues/new?template=device-report.yml) with model, webOS version and the log.
+- **Testing on other TVs**: install a test build in Developer Mode ([docs/TESTING.md](docs/TESTING.md)) and file a
+  [device report](../../issues/new?template=device-report.yml) with model, webOS version, webfox version and the log.
 - **webOS knowledge**: LG's `wl_webos_shell`, surface groups, input, media pipelines on different webOS versions.
 - **Gecko widget work** (`widget/gtk`): the direct-surface mode for compositors without `wl_subcompositor`.
-- **Memory**: Firefox has to fit into ~350 MB on older TVs.
+- **Memory**: Firefox has to fit into the 0.7-1 GB a TV leaves to apps, shared with the TV's own services.
 - **Docs**: anything you had to figure out yourself is worth writing down.
 
 Questions go to [Discussions](../../discussions), not issues (see [SUPPORT.md](SUPPORT.md)).
@@ -32,7 +32,9 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Everything installs project-loca
 ### Patches to upstream projects
 
 - **Firefox**: work in the Firefox source tree (`tools/firefox-source.sh fetch`), one commit per logical change with a
-  clear message, then `tools/firefox-source.sh export` writes `patches/firefox/`. Commit those patch files.
+  clear message, then `tools/firefox-source.sh export` writes `patches/firefox/`. Commit those patch files. Use your
+  GitHub noreply address in that tree and no extra trailers with e-mail addresses: the patch files contain them, and
+  CI accepts only GitHub noreply addresses in the repository.
 - **GTK and the other libraries**: patches live in `patches/<project>/` and are generated reproducibly where possible
   (`patches/gtk/make-patch.py`); `tools/check-patches.sh` must pass.
 - Keep patches small and focused; changes that make sense upstream should eventually be offered there.

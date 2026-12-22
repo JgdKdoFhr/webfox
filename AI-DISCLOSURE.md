@@ -13,10 +13,14 @@ maintainer's instructions. This includes:
 - the patches to upstream projects: the GDK webOS shell support (`patches/gtk/`) and the Gecko changes
   (`patches/firefox/`), such as the direct-surface mode for compositors without `wl_subcompositor`
 - the webOS launcher (`webos/launcher/`), the on-screen keyboard module (`webos/im-module/`) and the test spikes
+- webfox's browser-side code (`webos/chrome/`: tab limit and memory watchdog, the `webfox.cfg` settings), the GTK
+  theme (`webos/gtk-theme/`) and the webfox browser theme (in `patches/firefox/`)
 - most of the documentation, including this page
 
-Every commit with AI-written content carries a `Co-Authored-By: Claude` trailer, so the history shows exactly which
-changes were AI-assisted.
+Every commit in this repository with AI-written content carries a `Co-Authored-By: Claude` trailer, so the history
+shows exactly which changes were AI-assisted. The Firefox patch files themselves (`patches/firefox/*.patch`) carry no
+such trailer, because the repository may only contain GitHub noreply e-mail addresses; the commit that adds or
+changes a patch file carries it instead.
 
 ## Artwork
 
@@ -31,6 +35,7 @@ markup errors and were repaired by hand (with Claude's help); the artwork itself
   for the patches in `patches/`.
 - LG's protocol definitions (`webos-shell.xml`, `text.xml`) and the webOS toolchain (openlgtv buildroot-nc4).
 - Dependency updates proposed by Renovate (a rule-based bot, not AI).
+- Screenshots (`docs/images/`): captured from the running browser, not generated.
 
 ## The human role
 
