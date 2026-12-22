@@ -99,7 +99,7 @@ Firefox ESR, but most of it is not tested on a TV yet.
 
 | Feature | What you notice | Why | Back on? |
 |---|---|---|---|
-| Mozilla account and Sync | No sign-in, nothing is synced | Privacy; few people sign in on a TV | about:config: `identity.fxaccounts.enabled` |
+| Mozilla account and Sync | No sign-in, nothing is synced; the account button and menu entry are gone, and the settings say "Account settings are unavailable" | Privacy; few people sign in on a TV | about:config: `identity.fxaccounts.enabled` |
 | Translations | No page translation | Downloads language models and needs a lot of memory and CPU while translating | about:config: `browser.translations.enable`, `browser.translations.select.enable`, `browser.ai.control.translations`, *memory* |
 | AI features (chatbot sidebar, link previews, smart tab groups, PDF image descriptions, smart window) | Not shown | Memory and CPU; the local AI library is removed | build (`libmozinference.so` removed); settings: `browser.ai.control.default`, `browser.ai.control.pdfjsAltText`, `browser.ai.control.smartTabGroups`, `browser.ai.control.linkPreviewKeyPoints`, `browser.ai.control.sidebarChatbot`, `browser.ai.control.smartWindow`, `browser.ml.enable`, `browser.ml.chat.enabled`, `browser.ml.chat.page`, `browser.ml.linkPreview.enabled`, `browser.tabs.groups.smart.enabled`, `browser.tabs.groups.smart.userEnabled`, `extensions.ml.enabled` |
 | Screenshots | No Screenshots tool | Memory; rarely useful on a TV | about:config: `screenshots.browser.component.enabled` |
@@ -110,10 +110,10 @@ Firefox ESR, but most of it is not tested on a TV yet.
 | Speech in websites (Web Speech API) | Websites cannot recognize speech or read text aloud | The TV has no Linux speech service (speech-dispatcher) for apps | build (`--disable-webspeech`, `--disable-synth-speechd`) |
 | Video calls, camera and microphone (WebRTC) | Video-call websites (Meet, Jitsi and others) and other WebRTC connections do not work; websites see no camera or microphone | Most TVs have no camera; it costs memory and build time | build (`--disable-webrtc`) |
 | JPEG XL images | Not shown | Also off in regular Firefox | build (`--disable-jxl`) |
-| Firefox Suggest | No suggestions from Mozilla in the address bar | Privacy | about:config: `browser.urlbar.quicksuggest.enabled`, `browser.urlbar.suggest.quicksuggest.sponsored`, `browser.urlbar.suggest.quicksuggest.nonsponsored`, `browser.urlbar.merino.endpointURL` |
+| Firefox Suggest | No suggestions from Mozilla in the address bar | Privacy. Firefox switches Suggest on by itself in Germany, France, the UK, Italy and the US, so webfox stores `false` as your own setting once | about:config: `browser.urlbar.quicksuggest.enabled`, `browser.urlbar.suggest.quicksuggest.sponsored`, `browser.urlbar.suggest.quicksuggest.nonsponsored`, `browser.urlbar.merino.endpointURL` |
 | Add-on recommendations | No recommendations in the add-ons manager | Privacy | about:config: `extensions.getAddons.showPane`, `extensions.htmlaboutaddons.recommendations.enabled`, `extensions.getAddons.cache.enabled`, `browser.discovery.enabled` |
 | Feature and add-on tips | No tips about Firefox features or add-ons | Privacy | about:config: `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons`, `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features` |
-| Profile backups | No backup feature in the settings | Not useful on a TV; memory | about:config: `browser.backup.enabled` |
+| Profile backups | No backup section in the settings | Not useful on a TV; memory and flash storage | about:config: `browser.backup.enabled`, `browser.backup.archive.enabled`, `browser.backup.restore.enabled` |
 | Several profiles (profile switcher) | No profile switcher | Startup time | about:config: `browser.profiles.enabled` |
 | "Copy Clean Link" | Not in the context menu | Startup time; copy and paste does not work on the TV anyway | about:config: `privacy.query_stripping.strip_on_share.enabled` |
 | Page interaction tracking | Firefox does not record how long and how you use pages (used for some history features) | Privacy, CPU | about:config: `browser.places.interactions.enabled` |

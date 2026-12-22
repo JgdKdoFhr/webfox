@@ -12,7 +12,7 @@ doc=${FEATURES_DOC:-docs/FEATURES.md}
 
 names() {
   # prefs in the heredoc that writes webfox-webos.js
-  sed -n "/<<'PREFS'/,/^PREFS\$/p" tools/package-webos.sh | grep -oE '^pref\("[^"]+"' | cut -d'"' -f2
+  sed -n "/<<'PREFS'/,/^PREFS\$/p" tools/package-webos.sh | grep -oE '^(sticky_)?pref\("[^"]+"' | cut -d'"' -f2
   # build options
   grep -oE -- '^ac_add_options --(disable|without)-[a-z0-9-]+' mozconfigs/webos | cut -d' ' -f2
   # files removed from the package: rm -rf "$A"/firefox/{a,b,c}

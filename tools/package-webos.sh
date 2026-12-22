@@ -169,6 +169,8 @@ pref("media.gmp-gmpopenh264.enabled", false);
 pref("media.videocontrols.picture-in-picture.enabled", false);
 pref("media.videocontrols.picture-in-picture.video-toggle.enabled", false);
 pref("browser.backup.enabled", false);
+pref("browser.backup.archive.enabled", false);   // hides "create backup" and "restore" in the settings
+pref("browser.backup.restore.enabled", false);   // (backup.enabled only stops the background service)
 pref("accessibility.force_disabled", 1);
 pref("layout.spellcheckDefault", 0);
 // -- tab unloading is done by WebfoxMemoryGuard (firefox/webfox/, started by defaults/pref/autoconfig.js + webfox.cfg).
@@ -187,7 +189,9 @@ pref("browser.profiles.enabled", false);
 //    recommendations or network region detection (#23). Security channels stay (see #24).
 pref("identity.fxaccounts.enabled", false);
 pref("network.connectivity-service.enabled", false);
-pref("browser.urlbar.quicksuggest.enabled", false);
+// sticky: Firefox Suggest flips its DEFAULT to true at runtime in some regions; only a stored user value (written once
+// by webfox.cfg) keeps it off, and libpref stores a user value equal to the default only for sticky prefs
+sticky_pref("browser.urlbar.quicksuggest.enabled", false);
 pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
 pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
 pref("browser.urlbar.merino.endpointURL", "");

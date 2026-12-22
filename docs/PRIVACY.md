@@ -17,8 +17,8 @@ All features webfox switches off, also those without a privacy reason, are liste
 | Studies and experiments (Normandy, Shield, Nimbus) | Off |
 | New tab feeds, sponsored tiles, stories, weather | New tabs open `about:blank`; all feeds off |
 | Captive portal and connectivity checks | Off (`network.captive-portal-service.enabled`, `network.connectivity-service.enabled`) |
-| Mozilla account and Sync | Off (`identity.fxaccounts.enabled`); the account button, menu entry and settings pane are hidden |
-| Firefox Suggest (Merino) in the address bar | Off; the Merino endpoint is empty |
+| Mozilla account and Sync | Off (`identity.fxaccounts.enabled`); the account button and menu entry are hidden, the settings say "Account settings are unavailable" |
+| Firefox Suggest (Merino) in the address bar | Off; the Merino endpoint is empty. Firefox switches Suggest on by itself in some countries, so webfox stores `false` as your own setting once |
 | Add-on recommendations on the add-ons page | Off (`extensions.getAddons.showPane`, `browser.discovery.enabled`) |
 | Region detection over the network | Off (`browser.region.update.enabled`) |
 | Web Push (`push.services.mozilla.com`) | Off (`dom.push.enabled`): no permanent connection to Mozilla; websites cannot send push notifications |
