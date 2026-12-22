@@ -211,6 +211,9 @@ sticky_pref("browser.urlbar.quicksuggest.enabled", false);
 pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
 pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
 pref("browser.urlbar.merino.endpointURL", "");
+// no group headings in the address bar list: Firefox labels your own bookmarks and history "Firefox Suggest", which
+// reads as if Suggest were on (it is off, see above)
+pref("browser.urlbar.groupLabels.enabled", false);
 pref("extensions.getAddons.showPane", false);
 pref("browser.region.update.enabled", false);
 pref("extensions.systemAddon.update.enabled", false);
