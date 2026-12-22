@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:51:58 +0100
+Subject: [PATCH] browser: create the tab group editor and the tab note menu on
+ first use
+
+Both custom elements sat in main-popupset and were built with every
+browser window: about 16 lit elements plus the tab group suggestion setup,
+before the first paint. They now live in <html:template> elements, and
+gBrowser.tabGroupMenu / gBrowser.tabNoteMenu are lazy getters that
+instantiate the template when a menu is first needed (the only way the
+front-end reaches them). On a webOS TV, window creation to first paint is
+about 2 s of mostly CPU.
+
+diff --git a/browser/base/content/main-popupset.inc.xhtml b/browser/base/content/main-popupset.inc.xhtml
+index 2338bac..75644db 100644
+--- a/browser/base/content/main-popupset.inc.xhtml
++++ b/browser/base/content/main-popupset.inc.xhtml
+@@ -154,8 +154,14 @@
+   <menupopup id="new-tab-button-popup"/>
+   <!-- for search and content formfill/pw manager -->
+ 
+-  <tabgroup-menu id="tab-group-editor"></tabgroup-menu>
+-  <tabnote-menu id="tab-note-menu"></tabnote-menu>
++  <!-- Created on first use (gBrowser.tabGroupMenu / gBrowser.tabNoteMenu): together they build
++       about 16 lit elements and the tab group suggestions before the first paint. -->
++  <html:template id="tab-group-editor-template">
++    <tabgroup-menu id="tab-group-editor"></tabgroup-menu>
++  </html:template>
++  <html:template id="tab-note-menu-template">
++    <tabnote-menu id="tab-note-menu"></tabnote-menu>
++  </html:template>
+ 
+   <!-- Starting point for sidebar tools overflow -->
+   <panel id="sidebar-tools-overflow"
+diff --git a/browser/components/tabbrowser/content/tabbrowser.js b/browser/components/tabbrowser/content/tabbrowser.js
+index c42b1a1..e7ff483 100644
+--- a/browser/components/tabbrowser/content/tabbrowser.js
++++ b/browser/components/tabbrowser/content/tabbrowser.js
+@@ -182,8 +182,18 @@
+ 
+     init() {
+       this.tabContainer = document.getElementById("tabbrowser-tabs");
+-      this.tabGroupMenu = document.getElementById("tab-group-editor");
+-      this.tabNoteMenu = document.getElementById("tab-note-menu");
++      // The tab group editor and the tab note menu live in templates and are
++      // created when first used (main-popupset.inc.xhtml).
++      for (const [name, id] of [
++        ["tabGroupMenu", "tab-group-editor"],
++        ["tabNoteMenu", "tab-note-menu"],
++      ]) {
++        ChromeUtils.defineLazyGetter(this, name, () => {
++          const template = document.getElementById(`${id}-template`);
++          template?.replaceWith(template.content);
++          return document.getElementById(id);
++        });
++      }
+       this.tabbox = document.getElementById("tabbrowser-tabbox");
+       this.tabpanels = document.getElementById("tabbrowser-tabpanels");
+       this.pinnedTabsContainer = document.getElementById(

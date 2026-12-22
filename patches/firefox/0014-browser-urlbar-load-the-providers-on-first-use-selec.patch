@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:51:58 +0100
+Subject: [PATCH] browser/urlbar: load the providers on first use, select the
+ urlbar after the first paint
+
+- ProvidersManager imported and created about 30 provider modules in its
+  constructor, which runs while the first window's urlbar is built. They
+  are now created on first access to providers/providersByNotificationType
+  (the first query or provider lookup).
+- _setInitialFocus selected the urlbar for blank start pages during
+  DOMContentLoaded; select() flushes style and lays out the urlbar. It now
+  runs after the first MozAfterPaint, unless focus moved meanwhile. The
+  urlbar keeps its 'focused' attribute until then.
+
+Both are startup work on the critical path to the first paint, which is
+CPU-bound on a webOS TV.
+
+diff --git a/browser/base/content/browser-init.js b/browser/base/content/browser-init.js
+index 0091b91..9476de6 100644
+--- a/browser/base/content/browser-init.js
++++ b/browser/base/content/browser-init.js
+@@ -838,7 +838,21 @@ var gBrowserInit = {
+         uriToLoad == "about:privatebrowsing" ||
+         this.getTabToAdopt()?.isEmpty
+       ) {
+-        gURLBar.select();
++        // select() flushes style and lays out the urlbar; on slow devices
++        // that is worth doing after the first paint. The urlbar keeps its
++        // 'focused' attribute until then, so nothing flickers.
++        window.addEventListener(
++          "MozAfterPaint",
++          () => {
++            if (
++              document.commandDispatcher.focusedElement ==
++              initiallyFocusedElement
++            ) {
++              gURLBar.select();
++            }
++          },
++          { once: true }
++        );
+         shouldRemoveFocusedAttribute = false;
+         return;
+       }
+diff --git a/browser/components/urlbar/UrlbarProvidersManager.sys.mjs b/browser/components/urlbar/UrlbarProvidersManager.sys.mjs
+index d2e2415..07b473c 100644
+--- a/browser/components/urlbar/UrlbarProvidersManager.sys.mjs
++++ b/browser/components/urlbar/UrlbarProvidersManager.sys.mjs
+@@ -249,33 +249,59 @@ export class ProvidersManager {
+    *   Object with symbol names as keys and module paths as values.
+    *   Symbols should be UrlbarMuxer instances.
+    */
+-  constructor(sapName, muxerModules = localMuxerModules) {
+-    /**
+-     * Tracks the available providers. This is a sorted array, with HEURISTIC
+-     * providers at the front.
+-     *
+-     * @type {UrlbarProvider[]}
+-     */
+-    this.providers = [];
+-
+-    /**
+-     * @type {{onEngagement: Set<UrlbarProvider>, onImpression: Set<UrlbarProvider>, onAbandonment: Set<UrlbarProvider>, onSearchSessionEnd: Set<UrlbarProvider>}}
+-     */
+-    this.providersByNotificationType = {
+-      onEngagement: new Set(),
+-      onImpression: new Set(),
+-      onAbandonment: new Set(),
+-      onSearchSessionEnd: new Set(),
+-    };
++  /**
++   * Tracks the available providers. This is a sorted array, with HEURISTIC
++   * providers at the front.
++   *
++   * @type {UrlbarProvider[]}
++   */
++  #providers = null;
+ 
++  /**
++   * @type {{onEngagement: Set<UrlbarProvider>, onImpression: Set<UrlbarProvider>, onAbandonment: Set<UrlbarProvider>, onSearchSessionEnd: Set<UrlbarProvider>}}
++   */
++  #providersByNotificationType = {
++    onEngagement: new Set(),
++    onImpression: new Set(),
++    onAbandonment: new Set(),
++    onSearchSessionEnd: new Set(),
++  };
++
++  #sapName;
++
++  // The local providers (about 30 modules) are imported and created on first
++  // use, not while the first browser window is built before its first paint.
++  #ensureProviders() {
++    if (this.#providers) {
++      return;
++    }
++    this.#providers = [];
+     for (let providerInfo of localProviderModules.filter(info =>
+-      info.supportedSAPs.includes(sapName)
++      info.supportedSAPs.includes(this.#sapName)
+     )) {
+       let { [providerInfo.name]: providerClass } = ChromeUtils.importESModule(
+         providerInfo.module
+       );
+       this.registerProvider(new providerClass());
+     }
++  }
++
++  get providers() {
++    this.#ensureProviders();
++    return this.#providers;
++  }
++
++  set providers(providers) {
++    this.#providers = providers;
++  }
++
++  get providersByNotificationType() {
++    this.#ensureProviders();
++    return this.#providersByNotificationType;
++  }
++
++  constructor(sapName, muxerModules = localMuxerModules) {
++    this.#sapName = sapName;
+ 
+     /**
+      * Tracks ongoing Query instances by queryContext.
