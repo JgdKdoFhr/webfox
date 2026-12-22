@@ -87,7 +87,7 @@ index 0000000..c1757a9
 +</svg>
 diff --git a/browser/themes/addons/webfox/manifest.json b/browser/themes/addons/webfox/manifest.json
 new file mode 100644
-index 0000000..fbd0b83
+index 0000000..11d7c00
 --- /dev/null
 +++ b/browser/themes/addons/webfox/manifest.json
 @@ -0,0 +1,69 @@
@@ -136,7 +136,7 @@ index 0000000..fbd0b83
 +      "toolbar_field_border_focus": "#00C8F0",
 +      "toolbar_field_highlight": "rgba(0, 200, 240, 0.4)",
 +      "toolbar_field_highlight_text": "#FFFFFF",
-+      "popup": "#0F2236",
++      "popup": "#16304A",
 +      "popup_text": "#E8F1F8",
 +      "popup_border": "#1888A8",
 +      "popup_highlight": "#00C8F0",

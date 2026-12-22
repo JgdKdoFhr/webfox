@@ -35,7 +35,7 @@ headerbar:backdrop, .titlebar:backdrop { background-color: #0B1622; color: #B8C9
 menubar { background-color: #0B1622; color: @theme_fg_color; }
 menubar > menuitem { color: @theme_fg_color; }
 menubar > menuitem:backdrop { color: #B8C9DA; }
-menu, .menu, .popup { background-color: #0F2236; color: @theme_fg_color; border: 1px solid #1888A8; }
+menu, .menu, .popup { background-color: #16304A; color: @theme_fg_color; border: 1px solid #1888A8; }
 menuitem { color: @theme_fg_color; }
 menuitem:hover { background-color: @selected_bg_color; color: @selected_fg_color; }
 /* GrayText: Firefox reads the disabled state of a menu item's label */
