@@ -19,14 +19,15 @@ Firefox ESR, but most of it is not tested on a TV yet.
 
 - Websites load and render (HTML, CSS, JavaScript); tabs open, close and switch
 - Address bar and web forms with the on-screen keyboard
-- Magic remote pointer and buttons
+- Magic remote pointer and buttons; holding OK opens context menus
 - Menus, tooltips, context menus and the app menu
 - The webfox theme
+- Extensions: uBlock Origin and Privacy Badger install and run (their memory cost is not measured yet)
 
 ## Not tested on the TV yet
 
 - Audio and video playback (for example YouTube), fullscreen video
-- Extensions, including uBlock Origin and Privacy Badger
+- Other extensions
 - Downloads and file uploads
 - WebGL (on by default) and GPU rendering
 
@@ -147,7 +148,7 @@ These make webfox less protected than Firefox on a PC. Keep that in mind before 
 
 | Feature | What it means | Why |
 |---|---|---|
-| Process sandboxes | Web pages, media decoding and networking run without Firefox's sandbox: a security hole in Firefox could reach your webfox profile. Firefox says so in a warning bar at every start; about:config `webfox.sandbox.warning` = false hides it | The webOS app jail lacks the kernel features the sandbox needs; launcher: `MOZ_DISABLE_CONTENT_SANDBOX`, `MOZ_DISABLE_GMP_SANDBOX`, `MOZ_DISABLE_RDD_SANDBOX`, `MOZ_DISABLE_SOCKET_PROCESS_SANDBOX`, `MOZ_DISABLE_UTILITY_SANDBOX` |
+| Process sandboxes | Web pages, media decoding and networking run without Firefox's sandbox: a security hole in Firefox could reach your webfox profile. A warning bar says so at every start; its “Don’t show again” button (or about:config `webfox.sandbox.warning` = false) hides it | The webOS app jail lacks the kernel features the sandbox needs; launcher: `MOZ_DISABLE_CONTENT_SANDBOX`, `MOZ_DISABLE_GMP_SANDBOX`, `MOZ_DISABLE_RDD_SANDBOX`, `MOZ_DISABLE_SOCKET_PROCESS_SANDBOX`, `MOZ_DISABLE_UTILITY_SANDBOX` |
 | Site isolation off | All sites share one process, so a malicious site has an easier time reading data of other open sites (Spectre-type attacks) | Memory (see "Tabs and memory") |
 | Sandboxed libraries (RLBox) | Libraries for fonts, spell checking, XML, web fonts and audio (graphite, hunspell, expat, woff2, ogg, soundtouch) run without their extra WebAssembly sandbox | Off since the first webOS build (`--without-wasm-sandboxed-libraries`) to keep the cross build simple; to be re-checked |
 | Phishing and malware warnings (Safe Browsing) | No warnings about dangerous sites unless you set them up | webfox has no Google API key, and Firefox switches Safe Browsing off without one. Use uBlock Origin's malware lists or your own Google key (`webfox.safebrowsing.apiKey`), see [PRIVACY.md](PRIVACY.md) |

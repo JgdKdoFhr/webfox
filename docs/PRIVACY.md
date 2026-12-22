@@ -49,7 +49,7 @@ affected (its lists come from Mozilla). There are two ways to get warnings:
 **Without Google: uBlock Origin (recommended).** uBlock Origin checks pages against its lists on the TV; the lists
 come from their authors, not from Google. "uBlock filters – Badware risks" and "Online Malicious URL Blocklist" are on
 by default, and you can add "Phishing URL Blocklist" in its filter list settings. When a page is on one of these
-lists, uBlock Origin shows a warning instead. Extensions are not tested on the TV yet (see [FEATURES.md](FEATURES.md)).
+lists, uBlock Origin shows a warning instead. uBlock Origin installs and runs on the test TV (see [FEATURES.md](FEATURES.md)).
 
 **With your own Google key.** How Safe Browsing works: Firefox downloads lists of shortened fingerprints (hashes) of
 dangerous addresses and checks every page on the TV. Only when an address matches does it ask Google, and then it
