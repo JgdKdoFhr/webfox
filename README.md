@@ -26,8 +26,8 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 - **Built for the TV's memory:** one web content process, capped caches, at most 5 loaded tabs (the least recently
   used ones are unloaded and reload when selected) and a watchdog that frees memory when the TV runs low.
 - **Privacy:** no telemetry, studies, AI features or promotions. Security services that protect you (certificate
-  revocation, the add-on blocklist, extension updates) stay on; phishing and malware warnings (Safe Browsing) do not
-  work yet. What leaves the TV and why: [docs/PRIVACY.md](docs/PRIVACY.md).
+  revocation, the add-on blocklist, extension updates) stay on; phishing and malware warnings need uBlock Origin or
+  your own Google key. What leaves the TV and why: [docs/PRIVACY.md](docs/PRIVACY.md).
 - **Its own look:** webfox branding and a dark theme in the webfox colours, legible from the couch; a blank new tab
   page; a WebGL on/off switch in the menu.
 - **What works and what is switched off:** every feature webfox turns off or limits, why, and how to switch it back

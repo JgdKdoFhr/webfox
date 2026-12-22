@@ -198,6 +198,12 @@ pref("browser.urlbar.merino.endpointURL", "");
 pref("extensions.getAddons.showPane", false);
 pref("browser.region.update.enabled", false);
 pref("extensions.systemAddon.update.enabled", false);
+// no trending searches when the address bar is opened empty: they ask the search engine before you type anything;
+// suggestions while typing stay (#23)
+pref("browser.urlbar.suggest.trending", false);
+// no download checks at Google: they send the address, file name and hash of downloaded programs, with a key webfox
+// does not have; a TV does not install programs. Also off with your own Safe Browsing key (webfox.cfg, #24)
+pref("browser.safebrowsing.downloads.remote.enabled", false);
 PREFS
 
 echo "== chrome code (tab limiter, memory watchdog, blank new tab, WebGL menu item, theme switch: webos/chrome)"

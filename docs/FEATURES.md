@@ -111,6 +111,7 @@ Firefox ESR, but most of it is not tested on a TV yet.
 | Video calls, camera and microphone (WebRTC) | Video-call websites (Meet, Jitsi and others) and other WebRTC connections do not work; websites see no camera or microphone | Most TVs have no camera; it costs memory and build time | build (`--disable-webrtc`) |
 | JPEG XL images | Not shown | Also off in regular Firefox | build (`--disable-jxl`) |
 | Firefox Suggest | No suggestions from Mozilla in the address bar | Privacy. Firefox switches Suggest on by itself in Germany, France, the UK, Italy and the US, so webfox stores `false` as your own setting once | about:config: `browser.urlbar.quicksuggest.enabled`, `browser.urlbar.suggest.quicksuggest.sponsored`, `browser.urlbar.suggest.quicksuggest.nonsponsored`, `browser.urlbar.merino.endpointURL` |
+| Trending searches | Opening the empty address bar shows no trending search terms; suggestions while you type stay | Privacy: they are fetched from your search engine before you type anything | Settings, Search: "Trending search suggestions"; about:config: `browser.urlbar.suggest.trending` |
 | Add-on recommendations | No recommendations in the add-ons manager | Privacy | about:config: `extensions.getAddons.showPane`, `extensions.htmlaboutaddons.recommendations.enabled`, `extensions.getAddons.cache.enabled`, `browser.discovery.enabled` |
 | Feature and add-on tips | No tips about Firefox features or add-ons | Privacy | about:config: `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons`, `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features` |
 | Profile backups | No backup section in the settings | Not useful on a TV; memory and flash storage | about:config: `browser.backup.enabled`, `browser.backup.archive.enabled`, `browser.backup.restore.enabled` |
@@ -130,7 +131,6 @@ Firefox ESR, but most of it is not tested on a TV yet.
 | Feature | What you notice | Why |
 |---|---|---|
 | Copy and paste, drag and drop | Do not work | The TV's compositor offers apps no clipboard interface |
-| Phishing and malware warnings (Safe Browsing) | No warnings | webfox has no Google API key, and Firefox switches Safe Browsing off without one; see [PRIVACY.md](PRIVACY.md) |
 
 ## Security trade-offs
 
@@ -141,6 +141,8 @@ These make webfox less protected than Firefox on a PC. Keep that in mind before 
 | Process sandboxes | Web pages, media decoding and networking run without Firefox's sandbox: a security hole in Firefox could reach your webfox profile | The webOS app jail lacks the kernel features the sandbox needs; launcher: `MOZ_DISABLE_CONTENT_SANDBOX`, `MOZ_DISABLE_GMP_SANDBOX`, `MOZ_DISABLE_RDD_SANDBOX`, `MOZ_DISABLE_SOCKET_PROCESS_SANDBOX`, `MOZ_DISABLE_UTILITY_SANDBOX` |
 | Site isolation off | All sites share one process, so a malicious site has an easier time reading data of other open sites (Spectre-type attacks) | Memory (see "Tabs and memory") |
 | Sandboxed libraries (RLBox) | Libraries for fonts, spell checking, XML, web fonts and audio (graphite, hunspell, expat, woff2, ogg, soundtouch) run without their extra WebAssembly sandbox | Off since the first webOS build (`--without-wasm-sandboxed-libraries`) to keep the cross build simple; to be re-checked |
+| Phishing and malware warnings (Safe Browsing) | No warnings about dangerous sites unless you set them up | webfox has no Google API key, and Firefox switches Safe Browsing off without one. Use uBlock Origin's malware lists or your own Google key (`webfox.safebrowsing.apiKey`), see [PRIVACY.md](PRIVACY.md) |
+| Download checks at Google | Downloaded programs are not checked against Google's reputation service | Privacy: the check sends the address, file name and hash of the download to Google; a TV does not install programs. Also off with your own Google key (`browser.safebrowsing.downloads.remote.enabled`) |
 
 ## Not visible: tuning and development
 

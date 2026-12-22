@@ -19,6 +19,8 @@ All features webfox switches off, also those without a privacy reason, are liste
 | Captive portal and connectivity checks | Off (`network.captive-portal-service.enabled`, `network.connectivity-service.enabled`) |
 | Mozilla account and Sync | Off (`identity.fxaccounts.enabled`); the account button and menu entry are hidden, the settings say "Account settings are unavailable" |
 | Firefox Suggest (Merino) in the address bar | Off; the Merino endpoint is empty. Firefox switches Suggest on by itself in some countries, so webfox stores `false` as your own setting once |
+| Trending searches in the address bar | Off (`browser.urlbar.suggest.trending`): nothing goes to your search engine before you type |
+| Download checks at Google | Off (`browser.safebrowsing.downloads.remote.enabled`): they would send the address, file name and hash of downloaded programs to Google |
 | Add-on recommendations on the add-ons page | Off (`extensions.getAddons.showPane`, `browser.discovery.enabled`) |
 | Region detection over the network | Off (`browser.region.update.enabled`) |
 | Web Push (`push.services.mozilla.com`) | Off (`dom.push.enabled`): no permanent connection to Mozilla; websites cannot send push notifications |
@@ -37,17 +39,40 @@ All features webfox switches off, also those without a privacy reason, are liste
 | Extension updates | `versioncheck.addons.mozilla.org` (add-ons from addons.mozilla.org) or the add-on's own update server | About once a day per add-on: add-on ID and version, the Firefox version webfox is based on, OS, ABI and locale | Security fixes for extensions such as uBlock Origin |
 | Tracking-protection lists | via Remote Settings | Nothing per site: the lists are downloaded | Enhanced Tracking Protection |
 
-### Safe Browsing (phishing and malware warnings) does not work yet
+### Phishing and malware warnings (Safe Browsing)
 
 Firefox gets its phishing and malware lists from Google Safe Browsing and needs a Google API key for that. webfox is
-built without a key, and Firefox switches the Google provider off when the key is missing. So webfox currently
+built without a key, and Firefox switches the Google provider off when the key is missing. So out of the box webfox
 **does not warn about phishing or malware sites**, and nothing is sent to Google. Tracking protection is not
-affected (its lists come from Mozilla). See the issue tracker for how this should be solved.
+affected (its lists come from Mozilla). There are two ways to get warnings:
+
+**Without Google: uBlock Origin (recommended).** uBlock Origin checks pages against its lists on the TV; the lists
+come from their authors, not from Google. "uBlock filters – Badware risks" and "Online Malicious URL Blocklist" are on
+by default, and you can add "Phishing URL Blocklist" in its filter list settings. When a page is on one of these
+lists, uBlock Origin shows a warning instead. Extensions are not tested on the TV yet (see [FEATURES.md](FEATURES.md)).
+
+**With your own Google key.** How Safe Browsing works: Firefox downloads lists of shortened fingerprints (hashes) of
+dangerous addresses and checks every page on the TV. Only when an address matches does it ask Google, and then it
+sends the first few bytes of the fingerprint, not the address. These lookups carry no cookies; the list downloads use
+a cookie store of their own, separate from any Google login. Google does see your IP address and when the TV fetches
+the lists. The catch with your own key: the key belongs to your Google Cloud project, so Google can link these
+requests to your Google account. (In Firefox from Mozilla, everyone shares Mozilla's key.) Google allows the free
+Safe Browsing API for non-commercial use only. The lists also take some memory and flash storage.
+
+1. In the Google Cloud console, create a project, enable the "Safe Browsing API" and create an API key for it
+   (restrict the key to that API).
+2. In webfox, open `about:config`, add a string preference `webfox.safebrowsing.apiKey` and enter the key.
+3. Restart webfox. It then updates the lists and checks pages with your key. To switch it off again, reset the
+   preference and restart.
+
+Download checks stay off either way (see above).
 
 ## Only when you use a feature
 
-- **Search:** what you type into the address bar goes to your search engine when you search; with search suggestions
-  on, also while you type.
+- **Search:** what you type into the address bar goes to your search engine when you search. Search suggestions are
+  on, so it also goes there while you type, from the second letter on, but not when it looks like a web address and
+  not in private windows. To stop that, switch off search suggestions in the settings (Search); the address bar then
+  only suggests from your history, bookmarks, open tabs and earlier searches.
 - **Location:** only when a website asks and you allow it. webfox has no Google location key, so location lookups over
   the network do not work.
 - **Help links** in menus open support.mozilla.org when you select them.
