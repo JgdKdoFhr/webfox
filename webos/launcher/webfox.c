@@ -59,7 +59,7 @@ static int writable_dir(const char *path) {
 
 int main(int argc, char **argv) {
   char exe[PATH_MAX], base[PATH_MAX], p[PATH_MAX], home[PATH_MAX] = "";
-  const char *appid = getenv("APPID") ? getenv("APPID") : "org.webfox.browser";
+  const char *appid = getenv("APPID") ? getenv("APPID") : "io.github.jgdkdofhr.webfox";
   ssize_t n;
 
   /* keep the previous run's log: after a crash the app is usually started again right away */

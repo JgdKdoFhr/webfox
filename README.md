@@ -82,8 +82,8 @@ tools/package-webos.sh            # IPK in build/ipk/
 On a TV in Developer Mode (its ssh alias goes in `.envrc.local`, e.g. `export FXW_TV_SSH=mytv`):
 
 ```sh
-tools/tv.sh install build/ipk/org.webfox.browser_0.1.0_arm.ipk
-tools/tv.sh launch org.webfox.browser
+tools/tv.sh install build/ipk/io.github.jgdkdofhr.webfox_0.1.0_arm.ipk
+tools/tv.sh launch io.github.jgdkdofhr.webfox
 ```
 
 ## Community

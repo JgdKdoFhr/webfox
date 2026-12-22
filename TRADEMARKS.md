@@ -15,7 +15,7 @@ people know which builds come from it. This page explains how to use them.
 ## Please don't
 
 - Distribute **modified** builds under the name "webfox" or with the webfox logo. If you publish your own build of a
-  fork, give it your own name and icon, and change the app ID (`org.webfox.browser`) so it does not replace the
+  fork, give it your own name and icon, and change the app ID (`io.github.jgdkdofhr.webfox`) so it does not replace the
   official app on users' TVs.
 - Suggest that your project, product or service is made or endorsed by webfox when it is not.
 

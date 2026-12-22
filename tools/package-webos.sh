@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package the webOS build (build/obj-webos) as an unrooted native IPK: build/ipk/org.webfox.browser_<ver>_arm.ipk
+# Package the webOS build (build/obj-webos) as an unrooted native IPK: build/ipk/io.github.jgdkdofhr.webfox_<ver>_arm.ipk
 #
 #   <app>/bin/webfox     launcher (webos/launcher): environment, profile dir, log /tmp/webfox.log
 #   <app>/firefox/       Firefox (./mach package staging dir) + webos/chrome: defaults/pref/autoconfig.js, webfox.cfg,
@@ -11,7 +11,7 @@
 # Run inside the direnv environment after tools/build.sh webos.
 set -euo pipefail
 : "${FXW_ROOT:?run inside the direnv environment}"
-APP=org.webfox.browser
+APP=io.github.jgdkdofhr.webfox
 SYSROOT=$FXW_ROOT/build/webos-sysroot
 OBJ=$FXW_OBJ_WEBOS
 VER=$(sed -n 's/^WEBFOX_VERSION=//p' "$FXW_ROOT/deps/versions.env")
