@@ -72,6 +72,7 @@ Firefox ESR, but most of it is not tested on a TV yet.
 | Auto-hiding toolbars | Toolbars stay visible although webfox runs full screen | webOS shows every app full screen | about:config: `browser.fullscreen.autohide` |
 | webfox theme | webfox has its own theme instead of Firefox's default | Branding | Add-ons and themes (`about:addons`); default setting `extensions.activeThemeID` |
 | Popups as full-screen layers | Nothing visible (menus look normal) | The TV's compositor cannot place small popup windows | No (needed on the TV): `widget.wayland.popup-layers` |
+| GTK theme | Menus, tooltips, selection and the accent colour of checkboxes and sliders in pages use webfox's colours; GTK's own dialogs (file and colour pickers) look plainer than with GTK's default theme | Startup time: GTK reads its whole theme twice at every start, and its default theme (Adwaita) is about 200 KB of CSS | No (part of the package): `share/themes/webfox`, selected by `etc/gtk-3.0/settings.ini` |
 
 ## Display and images
 

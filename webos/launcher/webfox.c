@@ -128,6 +128,11 @@ int main(int argc, char **argv) {
   setenv("GSETTINGS_SCHEMA_DIR", p, 1);
   snprintf(p, sizeof p, "%s/share", base);
   setenv("XDG_DATA_DIRS", p, 1);
+  /* <app>/etc/gtk-3.0/settings.ini selects webfox's minimal GTK theme (<app>/share/themes/webfox): GTK parses its
+   * whole theme twice at every start, and Adwaita is about 200 KB of CSS (#37). settings.ini rather than GTK_THEME,
+   * which would pin one colour variant and break Firefox's light/dark theme switch. */
+  snprintf(p, sizeof p, "%s/etc", base);
+  setenv("XDG_CONFIG_DIRS", p, 1);
   setenv("NO_AT_BRIDGE", "1", 1);
   /* mozjemalloc: each "f" halves the per-arena cache of freed pages (default 1 MiB), so freed memory goes back to
    * the system sooner. Content processes inherit it; the debug env file can override it. */

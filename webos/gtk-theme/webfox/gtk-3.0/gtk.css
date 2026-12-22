@@ -1,0 +1,61 @@
+/* webfox GTK theme, light variant. Firefox reads it as the system theme and keeps the dark variant
+ * (gtk-dark.css) for webfox's dark interface; it is shown only with a light browser theme.
+ * See gtk-dark.css for what is styled and why the theme is this small (#37).
+ */
+@define-color theme_bg_color #F4F7FA;
+@define-color theme_fg_color #0B1622;
+@define-color theme_base_color #FFFFFF;
+@define-color theme_text_color #0B1622;
+@define-color bg_color #F4F7FA;
+@define-color fg_color #0B1622;
+@define-color base_color #FFFFFF;
+@define-color text_color #0B1622;
+@define-color selected_bg_color #0083A3;
+@define-color selected_fg_color #FFFFFF;
+@define-color theme_selected_bg_color #0083A3;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color accent_bg_color #0083A3;
+@define-color accent_fg_color #FFFFFF;
+@define-color borders #C3D0DC;
+@define-color insensitive_fg_color #8A9AAB;
+
+window, .background { background-color: @theme_bg_color; color: @theme_fg_color; border-color: @borders; }
+window:backdrop, .background:backdrop { border-color: @borders; }
+
+headerbar, .titlebar { background-color: #E6EDF3; color: @theme_fg_color; border-radius: 0; }
+headerbar:backdrop, .titlebar:backdrop { background-color: #EEF2F6; color: #4A5B6C; }
+
+menubar { background-color: #E6EDF3; color: @theme_fg_color; }
+menubar > menuitem { color: @theme_fg_color; }
+menubar > menuitem:backdrop { color: #4A5B6C; }
+menu, .menu, .popup { background-color: #FFFFFF; color: @theme_fg_color; border: 1px solid @borders; }
+menuitem { color: @theme_fg_color; }
+menuitem:hover { background-color: #D6F4FB; color: @theme_fg_color; }
+/* GrayText: Firefox reads the disabled state of a menu item's label */
+*:disabled { color: @insensitive_fg_color; }
+
+tooltip, tooltip.background { background-color: #0F2236; color: #FFFFFF; border-radius: 4px; }
+tooltip label { color: #FFFFFF; }
+
+textview, textview text, entry, .view { background-color: @theme_base_color; color: @theme_text_color; }
+entry { border: 1px solid #9FB3C8; border-radius: 4px; padding: 4px 6px; caret-color: #0083A3; }
+entry:focus { border-color: #0083A3; }
+selection, text selection, *:selected { background-color: @selected_bg_color; color: @selected_fg_color; }
+
+button { background-color: #FFFFFF; color: @theme_fg_color; border: 1px solid #9FB3C8; border-radius: 4px;
+         padding: 4px 10px; }
+button:hover { background-color: #EAF6FA; }
+button:active, button:checked { background-color: #D6F4FB; }
+button:disabled { background-color: #F4F7FA; color: @insensitive_fg_color; border-color: @borders; }
+treeview.view header button { background-color: #F4F7FA; color: @theme_fg_color; border-radius: 0; }
+
+frame > border, border { border: 1px solid @borders; }
+
+scrollbar { background-color: transparent; }
+scrollbar trough { background-color: #E6EDF3; }
+scrollbar slider { background-color: #9FB3C8; min-width: 8px; min-height: 8px; border-radius: 4px; }
+scrollbar slider:hover { background-color: #7C93AB; }
+scrollbar slider:active { background-color: #0083A3; }
+
+*:link { color: #0068A3; }
+*:visited { color: #6B4FB3; }

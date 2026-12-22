@@ -5,7 +5,8 @@
 #   <app>/firefox/       Firefox (./mach package staging dir) + webos/chrome: defaults/pref/autoconfig.js, webfox.cfg,
 #                        webfox/WebfoxMemoryGuard.sys.mjs (tab limiter, memory watchdog, blank new tab, WebGL menu item)
 #   <app>/lib/           GTK stack + everything else the TV lacks (tools/bundle-libs.py), IM module
-#   <app>/share/         GSettings schemas
+#   <app>/share/         GSettings schemas, the webfox GTK theme (share/themes/webfox)
+#   <app>/etc/           gtk-3.0/settings.ini (selects the webfox GTK theme)
 #
 # Run inside the direnv environment after tools/build.sh webos.
 set -euo pipefail
@@ -263,6 +264,17 @@ for f in "${ELFS[@]}"; do patchelf --force-rpath --set-rpath '$ORIGIN:$ORIGIN/..
 
 cp "$SYSROOT"/usr/share/glib-2.0/schemas/org.gtk.Settings.*.gschema.xml "$A/share/glib-2.0/schemas/"
 glib-compile-schemas "$A/share/glib-2.0/schemas"
+
+# webfox's minimal GTK theme instead of Adwaita (#37): GTK parses its whole theme twice at every start. The launcher
+# points XDG_CONFIG_DIRS at <app>/etc, whose gtk-3.0/settings.ini selects it; XDG_DATA_DIRS=<app>/share finds it.
+# This only works because no org.gnome.desktop.interface schema is shipped: GDK's Wayland backend would answer the
+# theme name from GSettings ("Adwaita") and ignore settings.ini.
+mkdir -p "$A/share/themes/webfox/gtk-3.0" "$A/etc/gtk-3.0"
+cp "$FXW_ROOT"/webos/gtk-theme/webfox/gtk-3.0/gtk.css "$FXW_ROOT"/webos/gtk-theme/webfox/gtk-3.0/gtk-dark.css \
+  "$A/share/themes/webfox/gtk-3.0/"
+cp "$FXW_ROOT/webos/gtk-theme/settings.ini" "$A/etc/gtk-3.0/settings.ini"
+! ls "$A/share/glib-2.0/schemas" | grep -q "org.gnome.desktop.interface" \
+  || { echo "org.gnome.desktop.interface schema shipped: GDK would ignore the webfox GTK theme"; exit 1; }
 
 # brand assets (branding/): launcher icons 80x80 / 130x130, splash 1920x1080
 cp "$FXW_ROOT/branding/icon.png" "$FXW_ROOT/branding/largeIcon.png" "$FXW_ROOT/branding/splashBackground.png" "$A/"
