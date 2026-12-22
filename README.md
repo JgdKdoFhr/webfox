@@ -30,6 +30,9 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
   work yet. What leaves the TV and why: [docs/PRIVACY.md](docs/PRIVACY.md).
 - **Its own look:** webfox branding and a dark theme in the webfox colours, legible from the couch; a blank new tab
   page; a WebGL on/off switch in the menu.
+- **What works and what is switched off:** every feature webfox turns off or limits, why, and how to switch it back
+  on: [docs/FEATURES.md](docs/FEATURES.md). Not possible on the TV: copy and paste, DRM-protected video (Netflix and
+  others in the browser), video calls.
 - **Still Firefox for websites and extensions:** the user agent and the application ID stay Firefox's, so sites and
   add-ons from addons.mozilla.org treat webfox as Firefox.
 

@@ -38,6 +38,8 @@ jobs:
             echo "::error::email address (only GitHub noreply addresses allowed)"; fail=1
           fi
           exit $fail
+      - name: switched-off features are documented (docs/FEATURES.md)
+        run: tools/check-features-doc.sh
 
   secrets:
     runs-on: ubuntu-latest

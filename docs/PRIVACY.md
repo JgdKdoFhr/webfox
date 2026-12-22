@@ -9,6 +9,8 @@ webfox's control and is not covered here.
 
 ## Removed or switched off
 
+All features webfox switches off, also those without a privacy reason, are listed in [FEATURES.md](FEATURES.md).
+
 | What | How |
 |---|---|
 | Telemetry, usage and health reports | Built without telemetry reporting (it is only on in Mozilla's official builds) and without the crash reporter; all upload prefs off |

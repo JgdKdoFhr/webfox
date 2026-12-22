@@ -41,6 +41,9 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Everything installs project-loca
 
 - **No personal data** in the repo: no IP or MAC addresses, device names, keys, dev-mode tokens, home directory paths.
   Machine-specific settings belong in `.envrc.local` (git-ignored). CI checks for this.
+- **Document what you switch off.** A change that switches a feature off or makes it smaller (a pref, a build option,
+  a removed file, a launcher setting) adds it to [docs/FEATURES.md](docs/FEATURES.md): what users notice, why, and how
+  to switch it back on. CI checks for this (`tools/check-features-doc.sh`).
 - **No Firefox branding** (name, logo) for builds: Mozilla's trademark policy does not allow it for modified builds.
   See [TRADEMARKS.md](TRADEMARKS.md).
 - **AI-assisted contributions** are allowed if you say so in the PR (which parts, which tool) and have tested the
