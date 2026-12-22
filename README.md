@@ -13,10 +13,13 @@
 A real Gecko browser (the engine of Firefox) for LG webOS TVs — with WebExtensions like uBlock Origin and
 Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 
-> **Status: early development.** webfox 0.1.0 (based on Firefox ESR 153.9) runs on a 2019 LG OLED C9
-> (webOS TV 4.5, firmware 4.10.x): pages render, menus and popups work, the remote's pointer and the on-screen
-> keyboard work. There is no release for end users yet. Planning happens in the [milestones](../../milestones) and
-> [issues](../../issues).
+> **Status: early development, private beta.** webfox 0.2.0 (based on Firefox ESR 153.9) runs on a 2019 LG OLED
+> C9 (webOS TV 4.5, firmware 4.10.x): pages render, menus and popups work, the remote's pointer (hold OK for context
+> menus) and the on-screen keyboard work, and uBlock Origin and Privacy Badger install and run. A few testers try it
+> on other TVs ([docs/TESTING.md](docs/TESTING.md)); there is no public release yet. Planning happens in the
+> [milestones](../../milestones) and [issues](../../issues).
+
+![webfox on an LG OLED C9: the uBlock Origin page on addons.mozilla.org, with uBlock Origin and Privacy Badger installed](docs/images/webfox-tv.png)
 
 **webfox** is an unofficial, independent build of Mozilla's Gecko engine. It is not made or endorsed by Mozilla.
 "Firefox" is a trademark of the Mozilla Foundation; see [TRADEMARKS.md](TRADEMARKS.md).
@@ -57,9 +60,10 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 - [x] Firefox on the TV: pages, menus and popups, remote pointer, typing with the on-screen keyboard (M4)
 - [x] Memory strip-down: fewer processes, capped caches, tab limit, memory watchdog, slimmer build (M5)
 - [x] webfox branding and theme, version 0.1.0
-- [ ] Faster startup: first paint about 4 s after launch, target about 3 s (M6)
+- [ ] Faster startup (M6): first picture about 3.1 s after the browser process starts on the C9 (warm start), down from about 4.1 s
 - [ ] Privacy and security hardening: telemetry and studies removed from the build, connection audit (M7)
-- [ ] Audio and video playback, uBlock Origin and Privacy Badger on the TV
+- [x] uBlock Origin and Privacy Badger on the TV
+- [ ] TV essentials: video playback, arrow-key navigation, a TV mode for sites, no screen saver during video (M10)
 - [ ] Going public and a first release IPK (M9)
 
 ## Building
