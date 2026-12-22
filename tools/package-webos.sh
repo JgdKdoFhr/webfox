@@ -183,6 +183,17 @@ pref("browser.sessionstore.restore_on_demand", true);   // unloaded tabs reload 
 pref("ui.systemUsesDarkTheme", 1);
 pref("privacy.query_stripping.strip_on_share.enabled", false);
 pref("browser.profiles.enabled", false);
+// -- privacy (milestone M7): no Mozilla account/Sync UI (#22); no connectivity checks, Firefox Suggest/Merino, add-on
+//    recommendations or network region detection (#23). Security channels stay (see #24).
+pref("identity.fxaccounts.enabled", false);
+pref("network.connectivity-service.enabled", false);
+pref("browser.urlbar.quicksuggest.enabled", false);
+pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
+pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
+pref("browser.urlbar.merino.endpointURL", "");
+pref("extensions.getAddons.showPane", false);
+pref("browser.region.update.enabled", false);
+pref("extensions.systemAddon.update.enabled", false);
 PREFS
 
 echo "== chrome code (tab limiter, memory watchdog, blank new tab, WebGL menu item, theme switch: webos/chrome)"
