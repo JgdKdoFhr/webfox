@@ -65,6 +65,32 @@ and yourself sane; nothing has to be answered the same day.
 - **Ask for help:** active, friendly contributors can get the *Triage* role (Settings > Collaborators) - it allows
   labelling, closing and converting issues, but no code changes.
 
+## Versions
+
+webfox's own version (`WEBFOX_VERSION` in `deps/versions.env`) follows [semantic versioning](https://semver.org/),
+separate from the Firefox ESR version it is built on.
+
+- While webfox is in development it stays at `0.MINOR.PATCH` (in semver, anything may change before 1.0):
+  - MINOR for new features or changed behaviour: a new setting, something switched off, a new Firefox ESR base;
+  - PATCH for builds with fixes only.
+- `1.0.0` once webfox is public, installs from Homebrew Channel and the tester feedback has settled.
+- webOS accepts only plain `x.y.z` app versions, so there is no `0.2.0-beta.1`. A beta is a normal version whose
+  GitHub release is marked as a pre-release (tag `v0.2.0`).
+- Every IPK that leaves the build machine gets a new version: webOS may skip installing a package whose version is
+  already installed, and testers report by version.
+- The About dialog and the first line of `/tmp/webfox.log` show version and commit, e.g. `webfox 0.2.0 (c0c17f3)`.
+  A `-dirty` suffix marks a local build with uncommitted changes; never hand those out.
+
+## Beta builds for testers
+
+1. Raise `WEBFOX_VERSION` (see above), commit, push, and wait for the `firefox-webos` workflow to pass.
+2. Test that build on a TV.
+3. `tools/beta-ipk.sh <commit>` downloads the CI artifact, checks it (app ID, version, commit, no personal data)
+   and writes the IPK, its SHA-256 and the tester guide [TESTING.md](TESTING.md) to `$FXW_BETA_OUT`. Only CI
+   builds go out: local builds contain the build machine's home directory in Firefox's debug strings.
+4. Hand it out; track testers and results in the beta testing issue (TV model, webOS version, build; no names or
+   contact details), and file what they find as separate issues.
+
 ## Releases (planned)
 
 Not set up yet; the plan: a tag `vX.Y.Z` triggers a workflow that builds the IPK, attaches it to a GitHub release

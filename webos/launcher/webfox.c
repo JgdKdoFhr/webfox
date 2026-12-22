@@ -57,6 +57,17 @@ static int writable_dir(const char *path) {
   return 1;
 }
 
+/* set by tools/package-webos.sh */
+#ifndef WEBFOX_VERSION
+#define WEBFOX_VERSION "dev"
+#endif
+#ifndef WEBFOX_COMMIT
+#define WEBFOX_COMMIT "unknown"
+#endif
+#ifndef FIREFOX_ESR_VERSION
+#define FIREFOX_ESR_VERSION "unknown"
+#endif
+
 int main(int argc, char **argv) {
   char exe[PATH_MAX], base[PATH_MAX], p[PATH_MAX], home[PATH_MAX] = "";
   const char *appid = getenv("APPID") ? getenv("APPID") : "io.github.jgdkdofhr.webfox";
@@ -79,6 +90,7 @@ int main(int argc, char **argv) {
   }
   exe[n] = 0;
   snprintf(base, sizeof base, "%s", dirname(dirname(exe)));
+  logmsg("webfox %s (%s), Firefox ESR %s", WEBFOX_VERSION, WEBFOX_COMMIT, FIREFOX_ESR_VERSION);
   logmsg("start appid=%s base=%s uid=%d gid=%d HOME=%s", appid, base, (int)getuid(), (int)getgid(),
          getenv("HOME") ? getenv("HOME") : "(unset)");
 

@@ -17,6 +17,11 @@ OBJ=$FXW_OBJ_WEBOS
 VER=$(sed -n 's/^WEBFOX_VERSION=//p' "$FXW_ROOT/deps/versions.env")
 ESR=$(sed -n 's/^FIREFOX_ESR_VERSION=//p' "$FXW_ROOT/deps/versions.env")
 [[ $VER =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "WEBFOX_VERSION must be x.y.z (appinfo.json): $VER"; exit 1; }
+# the commit the package was built from ("-dirty" with uncommitted changes): About dialog and the launcher's log, so
+# every IPK a tester reports on can be traced
+COMMIT=$(git -C "$FXW_ROOT" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
+[[ $COMMIT != unknown && -n $(git -C "$FXW_ROOT" status --porcelain --untracked-files=no 2>/dev/null) ]] \
+  && COMMIT=$COMMIT-dirty
 OUT=$FXW_ROOT/build/ipk
 STRIP=$WEBOS_SDK/bin/$WEBOS_TRIPLE-strip
 
@@ -243,7 +248,7 @@ cat > "$A/firefox/distribution/distribution.ini" <<EOF
 [Global]
 id=webfox
 version=$VER
-about=webfox $VER (Firefox ESR $ESR)
+about=webfox $VER (Firefox ESR $ESR, $COMMIT)
 
 [Preferences]
 app.support.vendor="webfox $VER"
@@ -251,6 +256,7 @@ EOF
 
 echo "== launcher"
 "$WEBOS_SDK/bin/$WEBOS_TRIPLE-gcc" -O2 -Wall -Wno-format-truncation -march=armv7-a -mfloat-abi=softfp -mfpu=neon \
+  -DWEBFOX_VERSION="\"$VER\"" -DWEBFOX_COMMIT="\"$COMMIT\"" -DFIREFOX_ESR_VERSION="\"$ESR\"" \
   -o "$A/bin/webfox" "$FXW_ROOT/webos/launcher/webfox.c"
 
 echo "== libraries"
