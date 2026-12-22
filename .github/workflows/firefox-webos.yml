@@ -63,7 +63,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: webfox-ipk-${{ github.sha }}
-          path: build/ipk/*.ipk
+          # only this app's IPK: the runner keeps its workspace, and build/ipk can hold older packages (e.g. from
+          # before the app ID change)
+          path: build/ipk/io.github.jgdkdofhr.webfox_*_arm.ipk
           if-no-files-found: error
           retention-days: 3       # private repos get 500 MB of artifact storage; an IPK is ~100 MB
           compression-level: 0    # the IPK is already compressed

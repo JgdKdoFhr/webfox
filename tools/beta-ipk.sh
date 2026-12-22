@@ -33,7 +33,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 echo "== download: run $run, artifact webfox-ipk-$sha"
 gh run download "$run" -n "webfox-ipk-$sha" -D "$tmp/dl"
-ipk=$(ls "$tmp"/dl/*.ipk)
+ipk=$tmp/dl/${APP}_${want}_arm.ipk
+[[ -f $ipk ]] || { echo "the artifact has no ${APP}_${want}_arm.ipk: $(ls "$tmp/dl")"; exit 1; }
 mkdir -p "$tmp/x/data" && (cd "$tmp/x" && ar x "$ipk" && tar -xf data.tar.* -C data)
 A=$tmp/x/data/usr/palm/applications/$APP
 
