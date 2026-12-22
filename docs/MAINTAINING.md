@@ -88,11 +88,22 @@ separate from the Firefox ESR version it is built on.
 3. `tools/beta-ipk.sh <commit>` downloads the CI artifact, checks it (app ID, version, commit, no personal data)
    and writes the IPK, its SHA-256 and the tester guide [TESTING.md](TESTING.md) to `$FXW_BETA_OUT`. Only CI
    builds go out: local builds contain the build machine's home directory in Firefox's debug strings.
+   CI keeps artifacts for 3 days (private repositories have 500 MB of artifact storage). For an older commit,
+   rebuild it first: `gh run rerun <run id>` runs the same commit again.
 4. Hand it out; track testers and results in the beta testing issue (TV model, webOS version, build; no names or
    contact details), and file what they find as separate issues.
 
-## Releases (planned)
+## Releases
 
-Not set up yet; the plan: a tag `vX.Y.Z` triggers a workflow that builds the IPK, attaches it to a GitHub release
-with SHA-256 checksums and a build provenance attestation, and the Homebrew Channel listing is updated from there.
-Every release is tested on a real TV before it is published.
+1. In [CHANGELOG.md](../CHANGELOG.md), move the entries under "Unreleased" into a section for the new version, with
+   the date. `WEBFOX_VERSION` must already be that version (see "Versions").
+2. Commit and push; wait for the `firefox-webos` build of that commit and test it on a TV.
+3. Tag that commit and push the tag: `git tag -a v0.2.0 <commit> -m "webfox 0.2.0" && git push origin v0.2.0`.
+   The `release` workflow checks that the tag matches `WEBFOX_VERSION` and the changelog, takes the IPK CI built for
+   that commit (no new build; it runs `tools/beta-ipk.sh`, so the same checks apply) and creates a **draft** release
+   with the IPK, its SHA-256 and the changelog section. Versions before 1.0.0 are marked as pre-releases.
+4. Review the draft and publish it by hand. While the repository is private, only collaborators see releases;
+   testers get the IPK directly.
+
+Once the repository is public: list webfox in Homebrew Channel, and add a build provenance attestation to the
+release workflow (GitHub offers attestations for private repositories only on Enterprise plans).
