@@ -303,6 +303,104 @@
    context_wayland = g_object_new (GDK_TYPE_WAYLAND_DRAG_CONTEXT, NULL);
    context = GDK_DRAG_CONTEXT (context_wayland);
    context->display = gdk_window_get_display (window);
+--- a/gdk/wayland/gdkkeys-wayland.c
++++ b/gdk/wayland/gdkkeys-wayland.c
+@@ -538,28 +538,35 @@
+ _gdk_wayland_keymap_new (void)
+ {
+   GdkWaylandKeymap *keymap;
+-  struct xkb_context *context;
+-  struct xkb_rule_names names;
++  /* compiled once per process, shared by all seats (webOS: three keyboards) */
++  static struct xkb_keymap *default_xkb_keymap = NULL;
+ 
+   keymap = g_object_new (_gdk_wayland_keymap_get_type(), NULL);
+ 
+-  context = xkb_context_new (0);
+-  if (G_UNLIKELY (!context))
+-    g_error ("Failed to create XKB context");
+-
+-  names.rules = "evdev";
+-  names.model = "pc105";
+-  names.layout = "us";
+-  names.variant = "";
+-  names.options = "";
+-  keymap->xkb_keymap = xkb_keymap_new_from_names (context, &names, 0);
+-  if (G_UNLIKELY (!keymap->xkb_keymap))
+-    g_error ("Failed to create XKB keymap");
++  if (!default_xkb_keymap)
++    {
++      struct xkb_context *context;
++      struct xkb_rule_names names;
++
++      context = xkb_context_new (0);
++      if (G_UNLIKELY (!context))
++        g_error ("Failed to create XKB context");
++
++      names.rules = "evdev";
++      names.model = "pc105";
++      names.layout = "us";
++      names.variant = "";
++      names.options = "";
++      default_xkb_keymap = xkb_keymap_new_from_names (context, &names, 0);
++      if (G_UNLIKELY (!default_xkb_keymap))
++        g_error ("Failed to create XKB keymap");
++      xkb_context_unref (context);
++    }
++  keymap->xkb_keymap = xkb_keymap_ref (default_xkb_keymap);
+ 
+   keymap->xkb_state = xkb_state_new (keymap->xkb_keymap);
+   if (G_UNLIKELY (!keymap->xkb_state))
+     g_error ("Failed to create XKB state");
+-  xkb_context_unref (context);
+ 
+   update_direction (keymap);
+ 
+@@ -616,21 +623,37 @@
+   struct xkb_context *context;
+   struct xkb_keymap *xkb_keymap;
+   char *map_str;
++  /* the last compositor keymap that failed to compile: identical copies (one per seat) fail the same way */
++  static char *failed_map = NULL;
++  static uint32_t failed_size = 0;
++
++  map_str = mmap (NULL, size, PROT_READ, MAP_SHARED, fd, 0);
++  if (map_str == MAP_FAILED)
++    {
++      close(fd);
++      return;
++    }
++
++  if (failed_map && size == failed_size && memcmp (map_str, failed_map, size) == 0)
++    {
++      munmap (map_str, size);
++      close (fd);
++      return;
++    }
+ 
+   context = xkb_context_new (0);
+   if (G_UNLIKELY (!context))
+     g_error ("Failed to create XKB context");
+ 
+-  map_str = mmap (NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+-  if (map_str == MAP_FAILED)
+-    {
+-      close(fd);
+-      return;
+-    }
+-
+   GDK_NOTE(INPUT, g_print ("keymap:\n%s\n", map_str));
+ 
+   xkb_keymap = xkb_keymap_new_from_string (context, map_str, format, 0);
++  if (!xkb_keymap)
++    {
++      g_free (failed_map);
++      failed_map = g_memdup2 (map_str, size);
++      failed_size = size;
++    }
+   munmap (map_str, size);
+   close (fd);
+ 
 --- a/gdk/wayland/gdkprivate-wayland.h
 +++ b/gdk/wayland/gdkprivate-wayland.h
 @@ -193,6 +193,8 @@

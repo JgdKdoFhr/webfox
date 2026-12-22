@@ -13,6 +13,8 @@ requires. This adds a third GDK shell variant, GDK_WAYLAND_SHELL_VARIANT_WEBOS:
   * size: GtkWindow computes its natural size when shown, after the simulated initial configure -> the fullscreen
     configure is re-sent from an idle callback after show
   * external surfaces: an application (webfox) can take over a toplevel's wl_surface and render to it directly
+  * keymaps (startup time): the default keymap is compiled once per process and shared by all seats, and a
+    compositor keymap identical to one that already failed is not parsed again
 
 usage: make-patch.py <pristine gtk-3.24.x dir> <webos-shell.xml> <output.patch>
 """
@@ -842,6 +844,130 @@ edit(W, "  if (!impl->opaque_region_dirty)\n    return;\n\n  if (impl->opaque_re
      "      return;\n"
      "    }\n\n"
      "  if (impl->opaque_region != NULL)\n")
+
+# ---------------------------------------------------------------- keymaps (startup time, webfox #40)
+# Every GdkWaylandSeat (the TV has three keyboards) compiled the same default evdev/pc105/us keymap from the XKB
+# files, and every seat then re-parsed the identical compositor keymap, which xkbcommon >= 1.x rejects on the TV
+# (a keycode above 0xfff). Compile the default keymap once per process and share it (xkb keymaps are immutable and
+# reference counted; every GdkWaylandKeymap keeps its own xkb_state), and skip a compositor keymap identical to
+# the last one that failed. Key mapping is unchanged.
+K = "gdk/wayland/gdkkeys-wayland.c"
+edit(K, """  GdkWaylandKeymap *keymap;
+  struct xkb_context *context;
+  struct xkb_rule_names names;
+
+  keymap = g_object_new (_gdk_wayland_keymap_get_type(), NULL);
+
+  context = xkb_context_new (0);
+  if (G_UNLIKELY (!context))
+    g_error ("Failed to create XKB context");
+
+  names.rules = "evdev";
+  names.model = "pc105";
+  names.layout = "us";
+  names.variant = "";
+  names.options = "";
+  keymap->xkb_keymap = xkb_keymap_new_from_names (context, &names, 0);
+  if (G_UNLIKELY (!keymap->xkb_keymap))
+    g_error ("Failed to create XKB keymap");
+
+  keymap->xkb_state = xkb_state_new (keymap->xkb_keymap);
+  if (G_UNLIKELY (!keymap->xkb_state))
+    g_error ("Failed to create XKB state");
+  xkb_context_unref (context);
+""", """  GdkWaylandKeymap *keymap;
+  /* compiled once per process, shared by all seats (webOS: three keyboards) */
+  static struct xkb_keymap *default_xkb_keymap = NULL;
+
+  keymap = g_object_new (_gdk_wayland_keymap_get_type(), NULL);
+
+  if (!default_xkb_keymap)
+    {
+      struct xkb_context *context;
+      struct xkb_rule_names names;
+
+      context = xkb_context_new (0);
+      if (G_UNLIKELY (!context))
+        g_error ("Failed to create XKB context");
+
+      names.rules = "evdev";
+      names.model = "pc105";
+      names.layout = "us";
+      names.variant = "";
+      names.options = "";
+      default_xkb_keymap = xkb_keymap_new_from_names (context, &names, 0);
+      if (G_UNLIKELY (!default_xkb_keymap))
+        g_error ("Failed to create XKB keymap");
+      xkb_context_unref (context);
+    }
+  keymap->xkb_keymap = xkb_keymap_ref (default_xkb_keymap);
+
+  keymap->xkb_state = xkb_state_new (keymap->xkb_keymap);
+  if (G_UNLIKELY (!keymap->xkb_state))
+    g_error ("Failed to create XKB state");
+""")
+edit(K, """  GdkWaylandKeymap *keymap_wayland = GDK_WAYLAND_KEYMAP (keymap);
+  struct xkb_context *context;
+  struct xkb_keymap *xkb_keymap;
+  char *map_str;
+
+  context = xkb_context_new (0);
+  if (G_UNLIKELY (!context))
+    g_error ("Failed to create XKB context");
+
+  map_str = mmap (NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+  if (map_str == MAP_FAILED)
+    {
+      close(fd);
+      return;
+    }
+""", """  GdkWaylandKeymap *keymap_wayland = GDK_WAYLAND_KEYMAP (keymap);
+  struct xkb_context *context;
+  struct xkb_keymap *xkb_keymap;
+  char *map_str;
+  /* the last compositor keymap that failed to compile: identical copies (one per seat) fail the same way */
+  static char *failed_map = NULL;
+  static uint32_t failed_size = 0;
+
+  map_str = mmap (NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+  if (map_str == MAP_FAILED)
+    {
+      close(fd);
+      return;
+    }
+
+  if (failed_map && size == failed_size && memcmp (map_str, failed_map, size) == 0)
+    {
+      munmap (map_str, size);
+      close (fd);
+      return;
+    }
+
+  context = xkb_context_new (0);
+  if (G_UNLIKELY (!context))
+    g_error ("Failed to create XKB context");
+""")
+edit(K, """  xkb_keymap = xkb_keymap_new_from_string (context, map_str, format, 0);
+  munmap (map_str, size);
+  close (fd);
+
+  if (!xkb_keymap)
+    {
+      g_warning ("Got invalid keymap from compositor, keeping previous/default one");
+""", """  xkb_keymap = xkb_keymap_new_from_string (context, map_str, format, 0);
+  if (!xkb_keymap)
+    {
+      g_free (failed_map);
+      failed_map = g_memdup2 (map_str, size);
+      failed_size = size;
+    }
+  munmap (map_str, size);
+  close (fd);
+
+  if (!xkb_keymap)
+    {
+      g_warning ("Got invalid keymap from compositor, keeping previous/default one");
+""")
 
 # ---------------------------------------------------------------- diff
 lines = []
