@@ -14,8 +14,6 @@ browser. The shared autofill modules in toolkit/components/formautofill stay
 separate. webfox sets extensions.formautofill.{addresses,creditCards}.supported
 to "off", so the settings hide the autofill sections.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-
 diff --git a/browser/extensions/moz.build b/browser/extensions/moz.build
 index 132b4d3..806b247 100644
 --- a/browser/extensions/moz.build

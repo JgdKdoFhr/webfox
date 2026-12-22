@@ -10,8 +10,6 @@ all of its data during startup, before the first window is painted (about
 139 ms in a startup profile on a webOS TV). Builds without the crash reporter
 cannot use the annotation, so skip it there.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-
 diff --git a/toolkit/components/telemetry/TelemetryStartup.sys.mjs b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
 index 69189be..1db04aa 100644
 --- a/toolkit/components/telemetry/TelemetryStartup.sys.mjs
