@@ -86,7 +86,9 @@ separate from the Firefox ESR version it is built on.
 1. Raise `WEBFOX_VERSION` (see above), commit, push, and wait for the `firefox-webos` workflow to pass.
 2. Test that build on a TV.
 3. `tools/beta-ipk.sh <commit>` downloads the CI artifact, checks it (app ID, version, commit, no personal data)
-   and writes the IPK, its SHA-256 and the tester guide [TESTING.md](TESTING.md) to `$FXW_BETA_OUT`. Only CI
+   and writes the IPK, its SHA-256 and the tester guide [TESTING.md](TESTING.md) to `$FXW_BETA_OUT`. The guide goes to
+   testers as a file, so keep it self-contained (no links into the repository, which they can't open while it is
+   private) and its "Known limits" current. Only CI
    builds go out: local builds contain the build machine's home directory in Firefox's debug strings.
    CI keeps artifacts for 3 days (private repositories have 500 MB of artifact storage). For an older commit,
    rebuild it first: `gh run rerun <run id>` runs the same commit again.

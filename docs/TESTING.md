@@ -1,8 +1,31 @@
 # Testing webfox on your TV
 
 Thanks for testing! webfox is a Firefox-based browser for LG webOS TVs. It is in development: things will break,
-and that is exactly what we want to find out. What works and what is switched off is listed in
-[FEATURES.md](FEATURES.md); the known limits of each version are in [CHANGELOG.md](../CHANGELOG.md).
+and that is exactly what we want to find out. This guide is complete on its own; you need nothing else to test.
+
+## What to expect
+
+What works:
+
+- Browsing with the Magic Remote: point and click, scroll wheel, OK and Back. Hold OK for half a second to open a
+  context menu (tabs, links, images).
+- Typing with LG's on-screen keyboard.
+- Extensions from addons.mozilla.org, including the full uBlock Origin and Privacy Badger.
+- At most 5 tabs stay loaded at a time; older tabs unload to save memory and reload when you select them.
+- No telemetry, studies, sponsored content or Mozilla account.
+
+Known limits of this version:
+
+- Video is decoded in software. YouTube plays; 720p is fine, 1080p stutters (at least on a 2019 TV).
+- Sites that offer video only as H.264 or HEVC don't play, and Jellyfin's direct play doesn't work. That needs
+  LG's hardware decoder, which is planned.
+- No DRM video (Netflix and similar).
+- The arrow keys only scroll the page; use the pointer to pick links.
+- Help > About opens a window without a close button, and Back then closes webfox. Start it again from the app list.
+- No copy and paste: webOS offers apps no clipboard.
+- Firefox's content sandbox cannot run in webOS's app environment, so a security hole in Firefox could reach
+  webfox's data. A yellow bar says so at every start ("Don't show again" hides it). Don't sign in to important
+  accounts on a test build.
 
 ## What you need
 
@@ -55,6 +78,3 @@ Tell us what you did right before it happened, and what the TV showed.
 With Developer Mode (ssh) or root you can also send the log, `/tmp/webfox.log` (the previous run's log is
 `/tmp/webfox.log.1`). The TV clears both when it restarts. The log can contain addresses of pages you visited:
 read it before you send it, and remove anything private.
-
-A yellow bar saying "The security sandbox is disabled" is expected: the webOS app environment cannot run Firefox's
-sandbox ([FEATURES.md](FEATURES.md), Security trade-offs). "Don't show again" hides it.
