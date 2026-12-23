@@ -33,9 +33,17 @@ memory against the TV budget (`--memory-budget`, default 350 MB). Results: `buil
 would play smoothly, about:support's codec table), `addon`, `js`.
 `tools/memguard-test.py` checks the tab limiter, memory watchdog and WebGL menu item (`webos/chrome/`) in a running
 build that has them installed (IPK, or `defaults/pref/autoconfig.js`, `webfox.cfg`, `webfox/` copied into the GRE dir).
+`tools/remote-test.py` checks the remote's keys (`webos/chrome/WebfoxRemote.sys.mjs`, `WebfoxSpatialNav*.sys.mjs`)
+in a running build the same way: `back` (menus, dialogs, separate windows, history, exit hint), `arrows` (links and
+fields on a test page) and `toolbar` (page, toolbar and tabs); start a fresh browser for each. The keys are sent as
+trusted key events (nsITextInputProcessor); the GTK side of the remote (LG's key codes) can only be tested on a TV.
+`tools/net-audit.py` lists every outgoing connection of a fresh profile through a first start, a page, the add-ons
+page, the once-a-day tasks and a second start, from Firefox's own network log (docs/PRIVACY.md, "Checked").
 CI also runs `tools/check-features-doc.sh` (everything switched off is in docs/FEATURES.md) and
 `tools/check-patches.sh` (patch series apply, generated patches are current). `tools/beta-ipk.sh` prepares a
-tester IPK from a CI build (docs/MAINTAINING.md).
+tester IPK from a CI build (docs/MAINTAINING.md). The full TV build runs in `firefox-webos` on the maintainer's
+self-hosted runner while the repository is private, and in `firefox-webos-hosted` on GitHub's runners once it is
+public (#29).
 
 ## Three ways to test
 

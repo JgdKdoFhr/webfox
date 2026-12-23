@@ -23,6 +23,15 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
   focus to a field, for example a search box that a page focuses when it loads, or the address bar at the start
   (Firefox patch 0016, #48).
 
+### Removed
+
+- The region lookup at `location.services.mozilla.com` on the first start: Firefox made it whenever no region was
+  stored, although region updates were already off. Search engines now follow the language instead of the country
+  (#25).
+- Firefox Labs (the experimental features in the settings): on its own it kept Nimbus, Mozilla's experiments system,
+  running (Firefox patch 0017, #25). An audit of all outgoing connections on a fresh profile found nothing else besides
+  the pages you visit and Mozilla's Remote Settings (docs/PRIVACY.md).
+
 ### Fixed
 
 - Back closed webfox from anywhere, also from Help > About, which had no other way to close (#54): LG's system UI

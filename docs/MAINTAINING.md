@@ -139,4 +139,5 @@ without `--apply` it only shows them.
 5. Settings → General → Social preview: upload `branding/social-preview.png` (#31; no API).
 6. Record the duration and disk use of that first hosted build in #29. Only if it does not fit (6 hours, disk):
    set up a private build repository with the self-hosted runner, as the fallback.
-7. Check `https://github.com/JgdKdoFhr/webfox` while logged out: README, issues, Actions logs, no draft releases.
+7. README: point the "Firefox for webOS" badge to `firefox-webos-hosted.yml`.
+8. Check `https://github.com/JgdKdoFhr/webfox` while logged out: README, issues, Actions logs, no draft releases.

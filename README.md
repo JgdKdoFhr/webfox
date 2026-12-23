@@ -13,11 +13,12 @@
 A real Gecko browser (the engine of Firefox) for LG webOS TVs — with WebExtensions like uBlock Origin and
 Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 
-> **Status: early development, private beta.** webfox 0.2.0 (based on Firefox ESR 153.9) runs on a 2019 LG OLED
-> C9 (webOS TV 4.5, firmware 4.10.x): pages render, menus and popups work, the remote's pointer (hold OK for context
-> menus) and the on-screen keyboard work, and uBlock Origin and Privacy Badger install and run. A few testers try it
-> on other TVs ([docs/TESTING.md](docs/TESTING.md)); there is no public release yet. Planning happens in the
-> [milestones](../../milestones) and [issues](../../issues).
+> **Status: early development, private beta.** webfox (based on Firefox ESR 153.9) runs on a 2019 LG OLED C9
+> (webOS TV 4.5, firmware 4.10.x): pages render, menus and popups work, the remote's pointer (hold OK for context
+> menus) and the on-screen keyboard work, and uBlock Origin and Privacy Badger install and run. A few testers try
+> 0.2.0 on other TVs ([docs/TESTING.md](docs/TESTING.md)); 0.3.0, next for them, adds Back and the arrow keys for the
+> remote. There is no public release yet. Planning happens in the [milestones](../../milestones) and
+> [issues](../../issues).
 
 ![webfox on an LG OLED C9: the uBlock Origin page on addons.mozilla.org, with uBlock Origin and Privacy Badger installed](docs/images/webfox-tv.png)
 
@@ -26,6 +27,9 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 
 ## What webfox does differently
 
+- **Made for the remote:** Back closes what is open and goes back a page, and asks before it exits; the arrow keys
+  move from link to link (a cyan frame shows where you are), Up at the top of a page goes to the toolbar and the
+  tabs; LG's keyboard opens only when you click a text field or press OK on it.
 - **Built for the TV's memory:** one web content process, capped caches, at most 5 loaded tabs (the least recently
   used ones are unloaded and reload when selected) and a watchdog that frees memory when the TV runs low.
 - **Privacy:** no telemetry, studies, AI features or promotions. Security services that protect you (certificate
@@ -61,9 +65,12 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 - [x] Memory strip-down: fewer processes, capped caches, tab limit, memory watchdog, slimmer build (M5)
 - [x] webfox branding and theme (browser and GTK), version 0.2.0 for the first testers
 - [ ] Faster startup (M6): first picture about 3.1 s after the browser process starts on the C9 (warm start), down from about 4.1 s
-- [ ] Privacy and security hardening: telemetry and studies removed from the build, connection audit (M7)
+- [ ] Privacy and security hardening (M7): connection audit done (only Mozilla's Remote Settings besides the pages
+  you visit, `tools/net-audit.py`); still open: telemetry and studies removed from the build, the content sandbox
 - [x] uBlock Origin and Privacy Badger on the TV
-- [ ] TV essentials: video playback, arrow-key navigation, a TV mode for sites, no screen saver during video (M10)
+- [ ] TV essentials (M10): the remote's Back and arrow keys (page, toolbar, tabs) done; still open: hardware video
+  through LG's decoder (H.264 up to 1080p30 on webOS 4, planned in #47), a TV mode for sites, no screen saver during
+  video
 - [ ] Going public and a first release IPK (M9)
 
 ## Building
@@ -86,7 +93,7 @@ tools/package-webos.sh            # IPK in build/ipk/
 On a TV in Developer Mode (its ssh alias goes in `.envrc.local`, e.g. `export FXW_TV_SSH=mytv`):
 
 ```sh
-tools/tv.sh install build/ipk/io.github.jgdkdofhr.webfox_0.2.0_arm.ipk   # version: deps/versions.env
+tools/tv.sh install build/ipk/io.github.jgdkdofhr.webfox_<version>_arm.ipk   # version: deps/versions.env
 tools/tv.sh launch io.github.jgdkdofhr.webfox
 ```
 

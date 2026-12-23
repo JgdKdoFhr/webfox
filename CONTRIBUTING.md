@@ -25,7 +25,8 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Everything installs project-loca
 
 1. For anything bigger than a small fix, open an issue or discussion first, so we can agree on the approach.
 2. Fork, create a branch, make your change.
-3. Test it: `tests/run.py` for the desktop build; on a TV if your change affects the webOS build (say which model).
+3. Test it: `tests/run.py` for the desktop build, `tools/remote-test.py` for changes to the remote's keys; on a TV if
+   your change affects the webOS build (say which model).
 4. Open a pull request and fill in the template. CI must be green.
 5. Pull requests are squash-merged: the PR title becomes the commit title, so make it descriptive.
 
