@@ -99,7 +99,8 @@ separate from the Firefox ESR version it is built on.
 
 1. In [CHANGELOG.md](../CHANGELOG.md), move the entries under "Unreleased" into a section for the new version, with
    the date. `WEBFOX_VERSION` must already be that version (see "Versions").
-2. Commit and push; wait for the `firefox-webos` build of that commit and test it on a TV.
+2. Commit and push; wait for the `firefox-webos` build of that commit (`firefox-webos-hosted` once the repository is
+   public) and test it on a TV.
 3. Tag that commit and push the tag: `git tag -a v0.2.0 <commit> -m "webfox 0.2.0" && git push origin v0.2.0`.
    The `release` workflow checks that the tag matches `WEBFOX_VERSION` and the changelog, takes the IPK CI built for
    that commit (no new build; it runs `tools/beta-ipk.sh`, so the same checks apply) and creates a **draft** release
@@ -109,3 +110,33 @@ separate from the Firefox ESR version it is built on.
 
 Once the repository is public: list webfox in Homebrew Channel, and add a build provenance attestation to the
 release workflow (GitHub offers attestations for private repositories only on Enterprise plans).
+
+## Going public
+
+The switch from a private to a public repository, in this order (#55). `tools/gh-go-public.sh` does the API steps;
+without `--apply` it only shows them.
+
+**Before** (owner decision: after a TV check of the current build and the first tester reports):
+
+1. Take what testers or the release need from CI first: `tools/beta-ipk.sh` for the IPK, the `release` workflow for a
+   tag. Step 3 deletes the runs together with their artifacts.
+2. Read the issues and comments written since the last scan in #55 for IP addresses, host names, home paths, emails
+   and tester names.
+3. `tools/gh-go-public.sh before --apply`: removes the self-hosted runner from the repository and deletes every run
+   that had a job on it. Their logs show the build machine's home directory and name, and the logs of a public
+   repository are public. Runs on GitHub's runners stay. The runner software on the build machine can stay
+   installed (unregistered) as the fallback (#29).
+
+**Switch:** Settings → General → Danger Zone → Change repository visibility → Public. From then on
+`firefox-webos-hosted` builds on GitHub's runners and `firefox-webos` (self-hosted) skips itself.
+
+**After:**
+
+4. `tools/gh-go-public.sh after --apply`: private vulnerability reporting (#30, `SECURITY.md` points to it), secret
+   scanning with push protection, owner approval for workflows from all outside contributors' forks, and the ruleset
+   `main`: no deletion or force push, changes by pull request with green `lint` and `secrets` checks; the owner
+   (admin role) may still push directly. It also starts the first `firefox-webos-hosted` build.
+5. Settings → General → Social preview: upload `branding/social-preview.png` (#31; no API).
+6. Record the duration and disk use of that first hosted build in #29. Only if it does not fit (6 hours, disk):
+   set up a private build repository with the self-hosted runner, as the fallback.
+7. Check `https://github.com/JgdKdoFhr/webfox` while logged out: README, issues, Actions logs, no draft releases.
