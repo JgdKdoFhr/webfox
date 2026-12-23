@@ -37,6 +37,8 @@ Firefox ESR, but most of it is not tested on a TV yet.
 |---|---|---|
 | Context menus (tabs, links, images, pages) | Hold OK for half a second; the Magic Remote has no right button | about:config: `ui.click_hold_context_menus` |
 | Moving around a page | The arrow keys scroll; moving from link to link is not possible yet (#48), use the pointer | |
+| Back | Closes the innermost open thing: a menu (in a panel's subview: back to the previous view), a dialog or prompt, the find bar, the address bar's results or typed text, fullscreen, and separate windows such as About, Library and Page Info. Then it goes back a page. A tab opened from another tab (a link that opens a new tab) closes, and you are back on that tab. On the first page, Back shows "Press Back again to exit webfox"; a second Back within 3 seconds closes webfox (your tabs come back at the next start) | |
+| Back on pages | Pages don't get the Back key, webfox always handles it. Sites with their own TV interface (YouTube's) can't use it yet (#49) | |
 
 ## Tabs and memory
 

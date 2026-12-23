@@ -15,12 +15,13 @@ PORT = 2828
 
 
 class Marionette:
-    def __init__(self, host="127.0.0.1", port=PORT):
+    def __init__(self, host="127.0.0.1", port=PORT, capabilities=None):
         self.sock = socket.create_connection((host, port), timeout=120)
         self.buf = b""
         self.msgid = 0
         self._read()  # server greeting
-        self.cmd("WebDriver:NewSession", {"capabilities": {}})
+        # Marionette takes the capabilities themselves as parameters (geckodriver unwraps alwaysMatch/firstMatch)
+        self.cmd("WebDriver:NewSession", capabilities or {"capabilities": {}})
 
     def _read(self):
         while b":" not in self.buf:

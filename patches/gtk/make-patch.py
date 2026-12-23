@@ -15,6 +15,7 @@ requires. This adds a third GDK shell variant, GDK_WAYLAND_SHELL_VARIANT_WEBOS:
   * external surfaces: an application (webfox) can take over a toplevel's wl_surface and render to it directly
   * keymaps (startup time): the default keymap is compiled once per process and shared by all seats, and a
     compositor keymap identical to one that already failed is not parsed again
+  * remote keys: toplevels claim the Back key from LG's system UI, and Back (an LG keycode) arrives as XF86Back
 
 usage: make-patch.py <pristine gtk-3.24.x dir> <webos-shell.xml> <output.patch>
 """
@@ -408,6 +409,11 @@ create_webos_toplevel_resources (GdkWindow *window)
   if (app_id)
     wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface, "appId", app_id);
   wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface, "displayAffinity", "0");
+  /* the application handles the remote's Back key (webfox #48/#54). Without this, LG's system UI keeps Back and
+   * closes the app (KeyFilters/systemUi.js reads this property of the active surface, or of its group's root);
+   * popups follow their group root, so every toplevel claims it */
+  wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface,
+                                       "_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
   wl_webos_shell_surface_set_state (impl->display_server.webos_shell_surface,
                                     WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN);
 
@@ -968,6 +974,32 @@ edit(K, """  xkb_keymap = xkb_keymap_new_from_string (context, map_str, format, 
     {
       g_warning ("Got invalid keymap from compositor, keeping previous/default one");
 """)
+
+# ---------------------------------------------------------------- remote keys (webfox #48/#54)
+# LG's remote sends keycodes from the TV's own XKB keycodes (/usr/share/X11/xkb/keycodes/lg): Back is
+# <IR_KEY_BACK> = 420, above the evdev range (maximum 255) of the default keymap, so it has no keysym there, and
+# deliver_key_event drops keys without one. LG's own keymap (rejected, see above) gives it a private keysym
+# (Qt::Key_webOS_Back, 0x01200003). Map it to XF86Back: GTK applications know that one (Firefox: "BrowserBack").
+D = "gdk/wayland/gdkdevice-wayland.c"
+edit(D, "static void\ndeliver_key_event (GdkWaylandSeat *seat,\n",
+     "#define WEBOS_KEYCODE_BACK 420        /* <IR_KEY_BACK> in the TV's keycodes/lg */\n"
+     "#define WEBOS_KEYSYM_BACK  0x01200003 /* Qt::Key_webOS_Back in LG's keymap */\n\n"
+     "static xkb_keysym_t\n"
+     "webos_remote_keysym (uint32_t key, xkb_keysym_t sym)\n"
+     "{\n"
+     "  if (key == WEBOS_KEYCODE_BACK && (sym == XKB_KEY_NoSymbol || sym == WEBOS_KEYSYM_BACK))\n"
+     "    return XKB_KEY_XF86Back;\n"
+     "  return sym;\n"
+     "}\n\n"
+     "static void\ndeliver_key_event (GdkWaylandSeat *seat,\n")
+edit(D, "  sym = xkb_state_key_get_one_sym (xkb_state, key);\n"
+        "  layout = xkb_state_key_get_layout (xkb_state, key);\n"
+        "  if (sym == XKB_KEY_NoSymbol)\n    return;\n",
+     "  sym = xkb_state_key_get_one_sym (xkb_state, key);\n"
+     "  layout = xkb_state_key_get_layout (xkb_state, key);\n"
+     "  if (GDK_WAYLAND_DISPLAY (seat->display)->webos_shell)\n"
+     "    sym = webos_remote_keysym (key, sym);\n"
+     "  if (sym == XKB_KEY_NoSymbol)\n    return;\n")
 
 # ---------------------------------------------------------------- diff
 lines = []

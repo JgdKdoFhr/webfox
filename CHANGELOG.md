@@ -6,6 +6,17 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 ## [Unreleased]
 
+### Added
+
+- The remote's Back key works like in TV apps: it closes menus, dialogs and separate windows (About, Library,
+  Page Info), leaves fullscreen and goes back a page. A tab opened from a link closes and you are back on the tab it
+  came from. On the first page, Back asks "Press Back again to exit webfox" (#48, #54).
+
+### Fixed
+
+- Back closed webfox from anywhere, also from Help > About, which had no other way to close (#54): LG's system UI
+  kept the key for itself.
+
 ## [0.2.0] - 2026-12-23
 
 First build for testers. Firefox ESR 153.9.0. Tested on an LG OLED C9 (webOS 4.10.2).

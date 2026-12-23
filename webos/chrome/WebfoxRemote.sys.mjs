@@ -1,0 +1,270 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+// The TV remote's Back key in every webfox window (#48, #54). Started by webfox.cfg.
+//
+// LG's system UI keeps Back unless the active window claims it; the webOS GDK patch claims it for every toplevel and
+// delivers it as XF86Back, which Firefox turns into a "BrowserBack" keydown. Firefox itself only uses that key for
+// history (an AppCommand), and dialog windows ignore it, so Back would do nothing there. webfox handles it instead,
+// in the capture phase of the window before anything else sees it, and closes the innermost open thing:
+//   1. a popup (menu, context menu, panel); in a panel subview, back to the previous view
+//   2. separate windows (About, Library, Page Info, ...): the window itself; there is no window manager to close them
+//   3. browser window, in order: a window-modal dialog, a tab dialog or page prompt, an in-page dialog of a settings
+//      page, fullscreen, the find bar, the address bar's results or typed text, then the tab's history
+//   4. a tab without history that was opened from another tab (a link opening a new tab): close it, back to that tab
+//   5. otherwise "Press Back again to exit webfox"; a second Back within EXIT_HINT_MS quits (session restore keeps
+//      the tabs)
+// Pages do not see Back yet (YouTube's TV interface expects it, #49).
+
+const EXIT_HINT_MS = 3000;
+const EXIT_HINT_ID = "webfox-back-exit";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  PanelMultiView: "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
+});
+
+function log(msg) {
+  dump(`[webfox-remote] ${msg}\n`);
+}
+
+export const WebfoxRemote = {
+  _started: false,
+  // open popups per window, innermost last (popupshown/popuphidden)
+  _popups: new WeakMap(),
+  _exitUntil: 0,
+  // last action, for tools/remote-test.py
+  lastAction: null,
+
+  init() {
+    if (this._started) {
+      return;
+    }
+    this._started = true;
+    Services.ww.registerNotification(this);
+  },
+
+  observe(subject, topic) {
+    if (topic !== "domwindowopened") {
+      return;
+    }
+    this.attach(subject);
+  },
+
+  // Listeners on the window root: it gets the events of every document in the window, also of in-process frames
+  // (window and tab dialogs, settings pages), which the window itself does not see; for pages in content processes
+  // it sees them before they are sent there. The root belongs to the outer window: it exists from the first event of a
+  // new window and stays when the window's document loads.
+  attach(win) {
+    if (this._popups.has(win)) {
+      return;
+    }
+    this._popups.set(win, []);
+    const listener = { handleEvent: event => this.onEvent(win, event) };
+    for (const type of ["keydown", "keyup", "popupshown", "popuphidden"]) {
+      win.windowRoot.addEventListener(type, listener, true);
+    }
+  },
+
+  onEvent(win, event) {
+    switch (event.type) {
+      case "keydown":
+      case "keyup":
+        if (event.key !== "BrowserBack" || !event.isTrusted) {
+          return;
+        }
+        // nothing else gets it: no history AppCommand from Firefox's widget, no page, no menu
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.type === "keydown" && !event.repeat) {
+          try {
+            this.lastAction = this.back(win);
+            log(`Back: ${this.lastAction}`);
+          } catch (e) {
+            this.lastAction = `error: ${e}`;
+            log(`Back failed: ${e}\n${e?.stack || ""}`);
+          }
+        }
+        break;
+      case "popupshown": {
+        const popup = event.target;
+        if (popup.localName === "tooltip" || popup.getAttribute("type") === "arrow-tooltip") {
+          return;
+        }
+        const stack = this._popups.get(win);
+        if (stack && !stack.includes(popup)) {
+          stack.push(popup);
+        }
+        break;
+      }
+      case "popuphidden": {
+        const stack = this._popups.get(win);
+        const i = stack ? stack.indexOf(event.target) : -1;
+        if (i >= 0) {
+          stack.splice(i, 1);
+        }
+        break;
+      }
+    }
+  },
+
+  // One Back press in `win`. Returns what it did.
+  back(win) {
+    const popup = this.closeTopPopup(win);
+    if (popup) {
+      return popup;
+    }
+    const gBrowser = win.gBrowser;
+    if (!gBrowser) {
+      const dialog = win.document.querySelector("dialog");
+      if (dialog && typeof dialog.cancelDialog === "function") {
+        dialog.cancelDialog();
+        return "cancel dialog window";
+      }
+      win.close();
+      return "close window";
+    }
+
+    if (this.closeSubDialog(win.gDialogBox?.dialog)) {
+      return "close window dialog";
+    }
+    const browser = gBrowser.selectedBrowser;
+    const box = browser.tabDialogBox; // only exists once a tab dialog or prompt was opened
+    for (const manager of [box?._tabDialogManager, box?._contentDialogManager]) {
+      if (manager?.hasDialogs && this.closeSubDialog(manager._topDialog)) {
+        return "close tab dialog";
+      }
+    }
+    if (!browser.isRemoteBrowser) {
+      // settings pages (about:preferences) open their dialogs inside the page; gSubDialog is a lazy getter there:
+      // only look at it once it has been created
+      const desc = browser.contentWindow && Object.getOwnPropertyDescriptor(browser.contentWindow, "gSubDialog");
+      const manager = desc && desc.value;
+      if (manager?.hasDialogs && this.closeSubDialog(manager._topDialog)) {
+        return "close page dialog";
+      }
+    }
+
+    const doc = win.document;
+    if (doc.fullscreenElement) {
+      doc.exitFullscreen();
+      return "exit fullscreen";
+    }
+    if (gBrowser.isFindBarInitialized()) {
+      const findBar = gBrowser.getCachedFindBar();
+      if (!findBar.hidden) {
+        findBar.close();
+        return "close find bar";
+      }
+    }
+    const urlbar = win.gURLBar;
+    if (urlbar?.view?.isOpen) {
+      urlbar.view.close();
+      return "close address bar results";
+    }
+    if (urlbar?.focused && urlbar.valueIsTyped) {
+      urlbar.handleRevert();
+      browser.focus();
+      return "revert address bar";
+    }
+
+    if (gBrowser.canGoBack) {
+      gBrowser.goBack();
+      return "history back";
+    }
+
+    const tab = gBrowser.selectedTab;
+    const opener = tab.owner || tab.openerTab;
+    if (opener && opener !== tab && opener.isConnected && !opener.closing && gBrowser.visibleTabs.length > 1) {
+      gBrowser.removeTab(tab, { animate: false });
+      // a page that asks before leaving (beforeunload) keeps its tab and shows the question
+      if (tab.closing || !tab.isConnected) {
+        gBrowser.selectedTab = opener;
+      }
+      return "close tab, back to opener";
+    }
+
+    const now = Date.now();
+    if (now < this._exitUntil) {
+      this._exitUntil = 0;
+      this.quit();
+      return "quit";
+    }
+    this._exitUntil = now + EXIT_HINT_MS;
+    this.showExitHint(win);
+    return "exit hint";
+  },
+
+  // Close the innermost open popup, or go back one subview in a panel. Returns what it did, or null.
+  closeTopPopup(win) {
+    const stack = this._popups.get(win) || [];
+    while (stack.length) {
+      const popup = stack[stack.length - 1];
+      if (!popup.isConnected || (popup.state !== "open" && popup.state !== "showing")) {
+        stack.pop();
+        continue;
+      }
+      const multiView = popup.localName === "panel" && popup.querySelector("panelmultiview");
+      if (multiView && typeof multiView.goBack === "function") {
+        const subView = [...multiView.querySelectorAll("panelview[visible]")].some(v => !v.hasAttribute("mainview"));
+        if (subView) {
+          multiView.goBack();
+          return "panel back";
+        }
+      }
+      if (multiView) {
+        lazy.PanelMultiView.hidePopup(popup);
+      } else {
+        popup.hidePopup(true); // like Escape: only this popup, a parent menu stays open
+      }
+      return `close ${popup.localName}`;
+    }
+    return null;
+  },
+
+  // Close a SubDialog: with its Cancel action if it is a <dialog> (prompts, Clear recent history: the caller gets
+  // "cancel"), otherwise through its window, as Escape does outside the dialog (SubDialog._onKeyDown). Returns true if
+  // there was one.
+  closeSubDialog(dialog) {
+    if (!dialog || dialog._isClosing) {
+      return false;
+    }
+    const content = dialog._frame?.contentWindow;
+    const element = content?.document?.querySelector("dialog");
+    if (element && typeof element.cancelDialog === "function") {
+      element.cancelDialog();
+    } else if (content) {
+      content.close();
+    } else {
+      dialog.close();
+    }
+    return true;
+  },
+
+  showExitHint(win) {
+    const box = win.gNotificationBox;
+    if (!box || box.getNotificationWithValue(EXIT_HINT_ID)) {
+      return;
+    }
+    Promise.resolve(
+      box.appendNotification(EXIT_HINT_ID, {
+        label: "Press Back again to exit webfox",
+        priority: box.PRIORITY_INFO_MEDIUM,
+      })
+    )
+      .then(() => {
+        win.setTimeout(() => {
+          const n = box.getNotificationWithValue(EXIT_HINT_ID);
+          if (n) {
+            box.removeNotification(n);
+          }
+        }, EXIT_HINT_MS);
+      })
+      .catch(e => log(`exit hint: ${e}`));
+  },
+
+  quit() {
+    Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
+  },
+};

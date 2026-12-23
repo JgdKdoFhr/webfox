@@ -9,6 +9,8 @@ What works:
 
 - Browsing with the Magic Remote: point and click, scroll wheel, OK and Back. Hold OK for half a second to open a
   context menu (tabs, links, images).
+- Back closes what is open (menus, dialogs, windows such as Help > About, fullscreen), then goes back a page. On the
+  first page it asks "Press Back again to exit webfox".
 - Typing with LG's on-screen keyboard.
 - Extensions from addons.mozilla.org, including the full uBlock Origin and Privacy Badger.
 - At most 5 tabs stay loaded at a time; older tabs unload to save memory and reload when you select them.
@@ -21,7 +23,7 @@ Known limits of this version:
   LG's hardware decoder, which is planned.
 - No DRM video (Netflix and similar).
 - The arrow keys only scroll the page; use the pointer to pick links.
-- Help > About opens a window without a close button, and Back then closes webfox. Start it again from the app list.
+- Pages don't get the Back key, so YouTube's TV interface can't use it.
 - No copy and paste: webOS offers apps no clipboard.
 - Firefox's content sandbox cannot run in webOS's app environment, so a security hole in Firefox could reach
   webfox's data. A yellow bar says so at every start ("Don't show again" hides it). Don't sign in to important
@@ -61,7 +63,8 @@ webfox version (Menu > Help > About webfox, or the IPK file name):
 1. Install and start: does the window appear? Roughly how many seconds until you see the browser?
 2. Browsing: open 3-4 sites you use. Anything broken, slow or drawn wrong?
 3. Address bar: does LG's keyboard come up, and does typing work?
-4. Remote: pointer, scroll wheel, OK, Back. Hold OK on a link or a tab for half a second: does a menu open?
+4. Remote: pointer, scroll wheel, OK. Hold OK on a link or a tab for half a second: does a menu open? Back: does it
+   close a menu and Help > About, go back a page, and ask before exiting?
 5. Menus: the menu button (three lines), context menus, the settings page. Anything off screen or unreadable?
 6. Video: a YouTube video at 720p and at 1080p for a few minutes each. Smooth, stuttering, or no picture?
    (Hold OK on the video > Stats for nerds shows the dropped frames.)

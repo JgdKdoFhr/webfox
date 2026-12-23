@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Test webos/chrome/WebfoxRemote.sys.mjs (the remote's Back key, #48 #54) over Marionette.
+
+Presses Back as a trusted "BrowserBack" keydown/keyup (nsITextInputProcessor, the key Firefox gets from the webOS GDK
+patch) in each situation and checks what it did. The GDK side (Back claimed from LG's system UI, keycode 420 ->
+XF86Back) only exists on the TV: there, also press Back on the remote.
+
+Needs Marionette with system access (see tools/memguard-test.py), and webos/chrome/ installed into the build's GRE
+dir as tools/package-webos.sh does. No web server needed: the test pages are data: URLs.
+
+    tools/remote-test.py [--port N] state   last action, open popups per window
+    tools/remote-test.py [--port N] back    every step below; opens and closes its own tabs and windows
+
+Steps: app menu (subview back, close), context menu (submenu, menu), window-modal and tab-modal prompts, a settings
+page dialog, the find bar, the address bar (results, typed text), fullscreen, history back (the page must not see the
+key), a tab opened from another tab, the exit hint (quit is stubbed), About, Library and Page Info windows.
+Exit code 1 if a check failed. Run it on a freshly started browser: on the desktop (headless Weston) the app menu can
+get stuck in "showing" after many tab and window changes, also in tools/memguard-test.py all.
+"""
+import argparse
+import importlib.util
+import json
+import os
+import sys
+import time
+
+spec = importlib.util.spec_from_file_location("fxq", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fxq.py"))
+fxq = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fxq)
+
+PRELUDE = r"""
+const { WebfoxRemote: R } = ChromeUtils.importESModule("resource://webfox/WebfoxRemote.sys.mjs");
+const win = Services.wm.getMostRecentWindow("navigator:browser");
+const gB = win.gBrowser, doc = win.document;
+// not win.setTimeout: a window-modal dialog suspends the window's timers
+const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const P = Services.scriptSecurityManager.getSystemPrincipal();
+const checks = [];
+const check = (name, ok, info) => checks.push({ name, ok: !!ok, info });
+const waitFor = async (cond, ms = 8000) => { const end = Date.now() + ms;
+  while (Date.now() < end) { try { if (await cond()) return true; } catch (e) {} await sleep(100); } return false; };
+const page = (name, extra = "") => "data:text/html," + encodeURIComponent(
+  `<!doctype html><title>${name}</title><h1>${name}</h1>${extra}`);
+// Back as Firefox gets it from GDK: a trusted BrowserBack keydown + keyup in the given window
+const press = async (w = win) => {
+  R._exitUntil = R._exitUntil > Date.now() ? R._exitUntil : 0;
+  R.lastAction = null;
+  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+  if (!tip.beginInputTransactionForTests(w)) throw new Error("no input transaction");
+  const ev = new w.KeyboardEvent("", { key: "BrowserBack" });
+  tip.keydown(ev);
+  tip.keyup(ev);
+  await sleep(300);
+  return R.lastAction;
+};
+const shown = popup => Promise.race([new Promise(r => popup.addEventListener("popupshown", r, { once: true })), sleep(5000)]);
+const newTab = async (url, opts = {}) => {
+  const tab = gB.addTrustedTab(url, { triggeringPrincipal: P, ...opts });
+  if (!opts.inBackground) gB.selectedTab = tab;
+  await waitFor(() => tab.linkedBrowser.currentURI.spec == url);
+  await sleep(300);
+  return tab;
+};
+const close = tabs => { for (const t of tabs) if (t?.isConnected && !t.closing) gB.removeTab(t, { skipPermitUnload: true, animate: false }); };
+const waitWindow = async type => { let w = null;
+  await waitFor(() => (w = Services.wm.getMostRecentWindow(type)) && w.document.readyState == "complete");
+  await sleep(500); return w; };
+"""
+
+STATE_BODY = r"""
+const wins = [];
+for (const w of Services.wm.getEnumerator(null)) {
+  wins.push({ type: w.document.documentElement.getAttribute("windowtype"), popups: (R._popups.get(w) || []).map(p => p.id || p.localName) });
+}
+return { lastAction: R.lastAction, windows: wins };
+"""
+
+# One script call per step, state shared in win.__webfoxRemoteTest. While a prompt is open, Marionette returns null
+# from a running script and refuses new commands (WebDriver user prompts), so the prompt steps (third field True) run
+# in the background and leave their checks in T.later; COLLECT picks them up once the prompt is gone.
+STEPS = [
+    ("setup", r"""
+const T = win.__webfoxRemoteTest = { tabs: [], quits: 0, realQuit: R.quit, later: [] };
+R.quit = () => { T.quits++; };
+R._exitUntil = 0;
+T.base = await newTab(page("webfox-remote-base"));
+T.tabs.push(T.base);
+"""),
+    ("app menu: subview -> main view -> closed", r"""
+const appMenu = doc.getElementById("appMenu-popup");
+const p = shown(appMenu); win.PanelUI.show(); await p; await sleep(300);
+doc.getElementById("appMenu-history-button").click();
+await waitFor(() => doc.getElementById("PanelUI-history")?.hasAttribute("visible"));
+await sleep(500);
+let a = await press();
+await sleep(500);
+check("app menu subview: back to main view", a == "panel back" && appMenu.state == "open", a);
+a = await press();
+await waitFor(() => appMenu.state == "closed");
+check("app menu: closed", a == "close panel" && appMenu.state == "closed", a);
+"""),
+    ("tab context menu: submenu -> menu -> closed", r"""
+const ctx = doc.getElementById("tabContextMenu");
+let p = shown(ctx); ctx.openPopupAtScreen(200, 200, true); await p;
+const moveMenu = doc.getElementById("context_moveTabOptions");
+const sub = moveMenu?.menupopup;
+let a;
+if (sub && !moveMenu.disabled) {
+  p = shown(sub); moveMenu.openMenu(true); await p;
+  a = await press();
+  await waitFor(() => sub.state == "closed");
+  check("context submenu closed, menu stays", a == "close menupopup" && sub.state == "closed" && ctx.state == "open", a);
+}
+a = await press();
+await waitFor(() => ctx.state == "closed");
+check("context menu: closed", a == "close menupopup" && ctx.state == "closed", a);
+"""),
+    ("window dialog (Clear recent history)", r"""
+const { Sanitizer } = ChromeUtils.importESModule("resource:///modules/Sanitizer.sys.mjs");
+const result = Sanitizer.showUI(win);
+await waitFor(() => win.gDialogBox.isOpen && win.gDialogBox.dialog?._frame?.contentDocument?.readyState == "complete");
+await sleep(800);
+const a = await press();
+const r = await Promise.race([result, sleep(3000).then(() => "timeout")]);
+check("window dialog (Clear recent history): cancelled", a == "close window dialog" && r == "cancel", { a, r });
+"""),
+    # a window prompt for a page opens a separate modal window (spins a nested event loop until it closes): opened
+    # from its own runnable, so this task keeps running inside that loop
+    ("window prompt (separate window)", r"""
+const T = win.__webfoxRemoteTest;
+T.pending = (async () => {
+  let done = false, w = null;
+  Services.tm.dispatchToMainThread(() => {
+    Services.prompt.asyncAlert(gB.selectedBrowser.browsingContext, Services.prompt.MODAL_TYPE_WINDOW, "webfox", "window prompt")
+      .then(() => { done = true; });
+  });
+  await waitFor(() => {
+    for (const x of Services.wm.getEnumerator(null)) if (x.location.href.includes("commonDialog")) w = x;
+    return w && w.document.readyState == "complete";
+  });
+  await sleep(500);
+  const a = w ? await press(w) : "no prompt window";
+  await waitFor(() => done && w.closed, 3000);
+  T.later.push({ name: "window prompt (separate window): closed by Back", ok: a == "cancel dialog window" && w.closed, info: a });
+  if (w && !w.closed) w.close(); // or Marionette stays blocked
+})().catch(e => T.later.push({ name: "window prompt: error", ok: false, info: String(e) }));
+""", True),
+] + [(f"{name}", rf"""
+const T = win.__webfoxRemoteTest;
+// runs on after this script call returns: while a prompt is open, Marionette refuses commands
+T.pending = (async () => {{
+  let done = false;
+  Services.prompt.asyncAlert(gB.selectedBrowser.browsingContext, Services.prompt.MODAL_TYPE_{kind}, "webfox", "{name}")
+    .then(() => {{ done = true; }});
+  await waitFor(() => {ready}); await sleep(500);
+  const a = await press();
+  await waitFor(() => done, 3000);
+  T.later.push({{ name: "{name}: closed", ok: a == "close tab dialog" && done, info: a }});
+  if (!done) {{ // Back failed: close it anyway, or Marionette stays blocked
+    const box = gB.selectedBrowser.tabDialogBox;
+    box?._tabDialogManager?.abortDialogs();
+    box?._contentDialogManager?.abortDialogs();
+  }}
+}})().catch(e => T.later.push({{ name: "{name}: error", ok: false, info: String(e) }}));
+""", True) for kind, name, ready in [
+    ("TAB", "tab prompt", "gB.selectedBrowser.tabDialogBox?._tabDialogManager?.hasDialogs"),
+    ("CONTENT", "page prompt", "gB.selectedBrowser.tabDialogBox?._contentDialogManager?.hasDialogs"),
+]] + [
+    ("settings page dialog", r"""
+const T = win.__webfoxRemoteTest;
+const prefs = await newTab("about:preferences");
+T.tabs.push(prefs);
+await waitFor(() => prefs.linkedBrowser.contentDocument?.readyState == "complete"); await sleep(800);
+const cw = prefs.linkedBrowser.contentWindow;
+cw.gSubDialog.open("chrome://browser/content/preferences/dialogs/fonts.xhtml");
+await waitFor(() => cw.gSubDialog.hasDialogs && cw.gSubDialog._topDialog._frame.contentDocument?.readyState == "complete");
+await sleep(800);
+const a = await press();
+await waitFor(() => !cw.gSubDialog.hasDialogs);
+check("settings page dialog: closed", a == "close page dialog" && !cw.gSubDialog.hasDialogs, a);
+close([prefs]); gB.selectedTab = T.base; await sleep(300);
+"""),
+    ("find bar, address bar, fullscreen", r"""
+const fb = await gB.getFindBar();
+fb.open(); await sleep(300);
+let a = await press();
+check("find bar: closed", a == "close find bar" && fb.hidden, a);
+win.gURLBar.focus();
+win.gURLBar.search("webfox remote test");
+await waitFor(() => win.gURLBar.view.isOpen); await sleep(300);
+a = await press();
+check("address bar results: closed", a == "close address bar results" && !win.gURLBar.view.isOpen, a);
+a = await press();
+check("address bar typed text: reverted", a == "revert address bar" && !win.gURLBar.valueIsTyped && !win.gURLBar.focused, a);
+try {
+  await doc.documentElement.requestFullscreen();
+  await waitFor(() => doc.fullscreenElement);
+  a = await press();
+  await waitFor(() => !doc.fullscreenElement);
+  check("fullscreen: left", a == "exit fullscreen" && !doc.fullscreenElement, a);
+} catch (e) {
+  check("fullscreen: could not enter (skipped)", true, String(e));
+}
+"""),
+    ("history back; the page must not see the key", r"""
+const T = win.__webfoxRemoteTest;
+const spy = `<script>addEventListener("keydown", e => { document.title = "SAW " + e.key; }, true)</script>`;
+const hist = await newTab(page("webfox-remote-1", spy));
+T.tabs.push(hist);
+hist.linkedBrowser.loadURI(Services.io.newURI(page("webfox-remote-2", spy)), { triggeringPrincipal: P });
+await waitFor(() => hist.linkedBrowser.currentURI.spec.includes("remote-2") && gB.canGoBack); await sleep(500);
+hist.linkedBrowser.focus(); await sleep(200);
+const a = await press();
+await waitFor(() => hist.linkedBrowser.currentURI.spec.includes("remote-1"));
+await sleep(300);
+check("history back", a == "history back" && hist.linkedBrowser.currentURI.spec.includes("remote-1"), a);
+check("page did not see Back", !(hist.linkedBrowser.contentTitle || "").startsWith("SAW"), hist.linkedBrowser.contentTitle);
+"""),
+    ("tab opened from another tab", r"""
+const T = win.__webfoxRemoteTest;
+gB.selectedTab = T.base; await sleep(200);
+const child = await newTab(page("webfox-remote-child"), { ownerTab: T.base });
+let a = await press();
+await waitFor(() => !child.isConnected);
+check("tab from owner: closed, owner selected", a == "close tab, back to opener" && !child.isConnected && gB.selectedTab == T.base, a);
+const child2 = await newTab(page("webfox-remote-child2"), { relatedToCurrent: true, inBackground: true });
+gB.selectedTab = child2; await sleep(300);
+a = await press();
+await waitFor(() => !child2.isConnected);
+check("tab from opener: closed, opener selected", a == "close tab, back to opener" && !child2.isConnected && gB.selectedTab == T.base, a);
+"""),
+    ("exit hint, then quit (stubbed)", r"""
+const T = win.__webfoxRemoteTest;
+R._exitUntil = 0;
+gB.selectedTab = T.base; await sleep(200);
+let a = await press();
+await waitFor(() => win.gNotificationBox.getNotificationWithValue("webfox-back-exit"));
+check("exit hint shown", a == "exit hint" && win.gNotificationBox.getNotificationWithValue("webfox-back-exit"), a);
+a = await press();
+check("second Back quits", a == "quit" && T.quits == 1, a);
+await sleep(3200);
+check("exit hint gone after 3 s", !win.gNotificationBox.getNotificationWithValue("webfox-back-exit"));
+R._exitUntil = 0;
+"""),
+    ("separate windows: About, Library, Page Info", r"""
+let a;
+for (const [name, type, open] of [
+  ["About", "Browser:About", () => win.openAboutDialog()],
+  ["Library", "Places:Organizer", () => win.PlacesCommandHook.showPlacesOrganizer("History")],
+  ["Page Info", "Browser:page-info", () => win.BrowserCommands.pageInfo()],
+]) {
+  open();
+  const w = await waitWindow(type);
+  if (!w) { check(`${name} window: opened`, false); continue; }
+  a = await press(w);
+  const gone = await waitFor(() => w.closed);
+  check(`${name} window: closed by Back`, gone, a);
+}
+check("no popups left open", !(R._popups.get(win) || []).some(p => p.state == "open"));
+"""),
+]
+
+COLLECT = r"""
+const T = win.__webfoxRemoteTest;
+await T.pending;
+return { checks: T.later.splice(0) };
+"""
+
+CLEANUP = r"""
+const T = win.__webfoxRemoteTest;
+if (T) {
+  R.quit = T.realQuit;
+  close(T.tabs);
+  delete win.__webfoxRemoteTest;
+}
+R._exitUntil = 0;
+"""
+
+
+def run(m, script):
+    wrapped = ("const done = arguments[arguments.length - 1];"
+               "(async () => {" + script + "})().then(done, e => done({ error: String(e), stack: e.stack }));")
+    return m.js(wrapped, asynchronous=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=fxq.PORT)
+    ap.add_argument("what", choices=["state", "back"])
+    a = ap.parse_args()
+    # the test opens prompts itself: Marionette must not dismiss them
+    m = fxq.Marionette(port=a.port, capabilities={"unhandledPromptBehavior": "ignore"})
+    m.cmd("WebDriver:SetTimeouts", {"script": 110000})
+    if a.what == "state":
+        print(json.dumps(run(m, PRELUDE + STATE_BODY), indent=2, ensure_ascii=False))
+        return 0
+    checks = []
+    try:
+        for name, body, *background in STEPS:
+            try:
+                out = run(m, PRELUDE + body + "\nreturn { checks };")
+            except RuntimeError as e:
+                out = {"error": str(e)}
+            if background:
+                for _ in range(30):  # refused while the prompt is open
+                    time.sleep(1)
+                    try:
+                        out = run(m, PRELUDE + COLLECT)
+                        break
+                    except RuntimeError as e:
+                        out = {"error": str(e)}
+            if isinstance(out, dict) and "error" in out:
+                checks.append({"name": f"{name}: script error", "ok": False, "info": out})
+                break
+            checks += (out or {}).get("checks", [])
+    finally:
+        run(m, PRELUDE + CLEANUP + "\nreturn true;")
+    print(json.dumps(checks, indent=2, ensure_ascii=False))
+    bad = [c for c in checks if not c["ok"]]
+    print(f"back: {len(checks) - len(bad)}/{len(checks)} checks passed", file=sys.stderr)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
