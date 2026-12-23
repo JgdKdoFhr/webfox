@@ -12,6 +12,8 @@ dir as tools/package-webos.sh does. No web server needed: the test pages are dat
     tools/remote-test.py [--port N] back    every step below; opens and closes its own tabs and windows
     tools/remote-test.py [--port N] arrows  the arrow keys on a test page (WebfoxSpatialNavChild.sys.mjs), in the
                                             first tab of a freshly started browser (Marionette's content context)
+    tools/remote-test.py [--port N] toolbar the arrow keys between the page, the toolbar and the tabs, also in the
+                                            first tab; opens and closes 3 more tabs
 
 Steps: app menu (subview back, close), context menu (submenu, menu), window-modal and tab-modal prompts, a settings
 page dialog, the find bar, the address bar (results, typed text), fullscreen, history back (the page must not see the
@@ -312,34 +314,40 @@ STATE_JS = """return { focus: document.activeElement?.id || document.activeEleme
   title: document.title, caret: document.activeElement?.selectionStart ?? null };"""
 
 
+def chrome(m, body):
+    w = ("const done = arguments[arguments.length - 1];(async () => {" + PRELUDE + body +
+         "})().then(done, e => done({ error: String(e), stack: e.stack }));")
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    return m.cmd("WebDriver:ExecuteAsyncScript", {"script": w, "args": []}).get("value")
+
+
+def content(m, js):
+    m.cmd("Marionette:SetContext", {"value": "content"})
+    try:
+        return m.cmd("WebDriver:ExecuteScript", {"script": js, "args": []}).get("value")
+    finally:
+        m.cmd("Marionette:SetContext", {"value": "chrome"})
+
+
+def press_key(m, key):
+    chrome(m, PRESS.replace("const key = arguments[0];", f"const key = {json.dumps(key)};"))
+
+
 def arrows(m):
     checks = []
 
     def check(name, ok, info=None):
         checks.append({"name": name, "ok": bool(ok), "info": info})
 
-    def chrome(body, *args):
-        w = ("const done = arguments[arguments.length - 1];(async () => {" + PRELUDE + body +
-             "})().then(done, e => done({ error: String(e), stack: e.stack }));")
-        m.cmd("Marionette:SetContext", {"value": "chrome"})
-        return m.cmd("WebDriver:ExecuteAsyncScript", {"script": w, "args": list(args)}).get("value")
-
     def press(key):
-        chrome(PRESS.replace("const key = arguments[0];", f"const key = {json.dumps(key)};"))
-        return content(STATE_JS)
+        press_key(m, key)
+        return content(m, STATE_JS)
 
-    def content(js):
-        m.cmd("Marionette:SetContext", {"value": "content"})
-        try:
-            return m.cmd("WebDriver:ExecuteScript", {"script": js, "args": []}).get("value")
-        finally:
-            m.cmd("Marionette:SetContext", {"value": "chrome"})
-
-    chrome("gB.selectedTab = gB.tabs[0]; await sleep(200);")
+    chrome(m, "gB.selectedTab = gB.tabs[0]; await sleep(200);")
     m.cmd("Marionette:SetContext", {"value": "content"})
     m.cmd("WebDriver:Navigate", {"url": ARROW_PAGE})
     m.cmd("Marionette:SetContext", {"value": "chrome"})
-    chrome("gB.selectedBrowser.focus(); await sleep(300);")
+    chrome(m, "gB.selectedBrowser.focus(); await sleep(300);")
 
     st = press("ArrowDown")
     check("nothing focused: Down starts at the top left", st["focus"] == "a1", st)
@@ -355,7 +363,7 @@ def arrows(m):
     caret = st["caret"]
     st = press("ArrowRight" if caret == 0 else "ArrowLeft")
     check("in the text field: the caret moves, the focus stays", st["focus"] == "t1" and st["caret"] != caret, st)
-    content("document.activeElement.setSelectionRange(0, 0);")
+    content(m, "document.activeElement.setSelectionRange(0, 0);")
     st = press("ArrowLeft")
     check("caret at the start: Left leaves the field", st["focus"] == "b1", st)
     st = press("ArrowDown")
@@ -366,17 +374,105 @@ def arrows(m):
     check("Right skips the tabindex=-1 container", st["focus"] == "game", st)
     st = press("ArrowRight")
     check("a page that uses the key itself gets it", st["focus"] == "game" and st["title"] == "game got ArrowRight", st)
-    content("document.getElementById('r1').focus();")
-    y0 = content(STATE_JS)["y"]
+    content(m, "document.getElementById('r1').focus();")
+    y0 = content(m, STATE_JS)["y"]
     st = press("ArrowDown")
     check("nothing visible below: the page scrolls, the focus stays", st["focus"] == "r1" and st["y"] > y0, st)
-    chrome('Services.prefs.setBoolPref("webfox.remote.arrowNavigation", false);')
+    chrome(m, 'Services.prefs.setBoolPref("webfox.remote.arrowNavigation", false);')
     try:
-        content("scrollTo(0, 0); document.getElementById('a1').focus();")
+        content(m, "scrollTo(0, 0); document.getElementById('a1').focus();")
         st = press("ArrowRight")
         check("webfox.remote.arrowNavigation = false: arrows don't move the focus", st["focus"] == "a1", st)
     finally:
-        chrome('Services.prefs.clearUserPref("webfox.remote.arrowNavigation");')
+        chrome(m, 'Services.prefs.clearUserPref("webfox.remote.arrowNavigation");')
+    return checks
+
+
+ZONE_JS = """
+const el = Services.focus.getFocusedElementForWindow(win, false, {});
+const tabs = gB.tabContainer;
+return { id: el?.id || el?.localName,
+  zone: !el ? "none" : el.closest("#nav-bar") ? "toolbar" : el.closest("#TabsToolbar") ? "tabs"
+    : el === gB.selectedBrowser ? "page" : "other",
+  aria: tabs.ariaFocusableItems.indexOf(tabs.ariaFocusedItem), selected: gB.tabs.indexOf(gB.selectedTab),
+  tabs: gB.tabs.length, action: R.lastAction };
+"""
+
+
+def toolbar(m):
+    """Arrow keys between the page, the toolbar and the tabs (WebfoxRemote.sys.mjs)."""
+    checks = []
+
+    def check(name, ok, info=None):
+        checks.append({"name": name, "ok": bool(ok), "info": info})
+
+    def press(key):
+        chrome(m, "R.lastAction = null;")
+        press_key(m, key)
+        return chrome(m, ZONE_JS)
+
+    plain = "data:text/html," + urllib.parse.quote("<!doctype html><title>plain</title><p>no links here</p>")
+    chrome(m, "gB.selectedTab = gB.tabs[0]; await sleep(200);")
+    m.cmd("Marionette:SetContext", {"value": "content"})
+    m.cmd("WebDriver:Navigate", {"url": ARROW_PAGE})
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    chrome(m, f"""win.__tbTabs = [];
+for (let i = 0; i < 2; i++) win.__tbTabs.push(gB.addTrustedTab({json.dumps(plain)}, {{ triggeringPrincipal: P, inBackground: true }}));
+await sleep(800); gB.selectedBrowser.focus(); await sleep(300);""")
+    try:
+        content(m, "scrollTo(0, 0); document.getElementById('a2').focus();")
+        st = press("ArrowUp")
+        check("Up from the top row of a page: the address bar", st["zone"] == "toolbar" and st["id"] == "urlbar-input", st)
+        st = press("ArrowLeft")
+        left_of_urlbar = st["id"]
+        check("Left from the address bar: a toolbar button", st["zone"] == "toolbar" and st["id"] != "urlbar-input", st)
+        st = press("ArrowRight")
+        check("Right: back to the address bar (one row across Firefox's groups)", st["id"] == "urlbar-input", st)
+        st = press("ArrowRight")
+        check("Right from the address bar: the next button or the end", st["zone"] == "toolbar", st)
+        if st["id"] != "urlbar-input":
+            press("ArrowLeft")
+        st = press("ArrowUp")
+        check("Up from the toolbar: the selected tab", st["zone"] == "tabs" and st["aria"] == st["selected"] == 0, st)
+        st = press("ArrowRight")
+        check("Right in the tabs: the frame moves, the tab does not switch", st["aria"] == 1 and st["selected"] == 0, st)
+        press("ArrowRight")
+        st = press("ArrowRight")
+        check("Right after the last tab: the new-tab button", st["id"] == "tabs-newtab-button", st)
+        st = press("ArrowLeft")
+        check("Left from the new-tab button: the last tab", st["zone"] == "tabs" and st["aria"] == 2, st)
+        press("ArrowLeft")
+        st = press("Enter")
+        check("OK on a tab: switches to it and goes to the page", st["selected"] == 1 and st["zone"] == "page", st)
+        chrome(m, "await sleep(500);")
+        st = press("ArrowUp")
+        check("Up on a page without links: the toolbar, where it was left", st["zone"] == "toolbar" and st["id"] == "urlbar-input", st)
+        st = press("ArrowDown")
+        check("Down from the toolbar: the page", st["zone"] == "page", st)
+        press("ArrowUp")
+        press("ArrowUp")
+        st = press("ArrowDown")
+        check("Down from the tabs: the toolbar", st["zone"] == "toolbar", st)
+        st = press("BrowserBack")
+        check("Back in the toolbar: back to the page", st["zone"] == "page" and st["action"] == "back to page", st)
+        chrome(m, "gB.selectedTab = gB.tabs[0]; await sleep(500); gB.selectedBrowser.focus(); await sleep(300);")
+        content(m, "const f = document.getElementById('far'); f.scrollIntoView(); f.focus();")
+        y0 = content(m, "return scrollY")
+        st = press("ArrowUp")
+        y1 = content(m, "return scrollY")
+        check("Up on a scrolled page with nothing above: scrolls, stays on the page", st["zone"] == "page" and y1 < y0, {**st, "y": [y0, y1]})
+        chrome(m, """const t = gB.addTrustedTab("about:blank", { triggeringPrincipal: P }); win.__tbTabs.push(t);
+gB.selectedTab = t; await sleep(800); gB.selectedBrowser.focus(); await sleep(300);""")
+        st = press("ArrowUp")
+        check("Up on a blank tab: the toolbar", st["zone"] == "toolbar", st)
+        chrome(m, 'gB.selectedTab = gB.tabs[0]; await sleep(500); gB.selectedBrowser.focus(); await sleep(300);')
+        content(m, "scrollTo(0, 0); document.getElementById('a2').focus();")
+        chrome(m, 'Services.prefs.setBoolPref("webfox.remote.arrowNavigation", false);')
+        st = press("ArrowUp")
+        check("webfox.remote.arrowNavigation = false: Up stays on the page", st["zone"] == "page", st)
+    finally:
+        chrome(m, """Services.prefs.clearUserPref("webfox.remote.arrowNavigation");
+for (const t of win.__tbTabs || []) if (t.isConnected) gB.removeTab(t, { skipPermitUnload: true, animate: false });""")
     return checks
 
 
@@ -389,7 +485,7 @@ def run(m, script):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=fxq.PORT)
-    ap.add_argument("what", choices=["state", "back", "arrows"])
+    ap.add_argument("what", choices=["state", "back", "arrows", "toolbar"])
     a = ap.parse_args()
     # the test opens prompts itself: Marionette must not dismiss them
     m = fxq.Marionette(port=a.port, capabilities={"unhandledPromptBehavior": "ignore"})
@@ -397,11 +493,11 @@ def main():
     if a.what == "state":
         print(json.dumps(run(m, PRELUDE + STATE_BODY), indent=2, ensure_ascii=False))
         return 0
-    if a.what == "arrows":
-        checks = arrows(m)
+    if a.what in ("arrows", "toolbar"):
+        checks = arrows(m) if a.what == "arrows" else toolbar(m)
         print(json.dumps(checks, indent=2, ensure_ascii=False))
         bad = [c for c in checks if not c["ok"]]
-        print(f"arrows: {len(checks) - len(bad)}/{len(checks)} checks passed", file=sys.stderr)
+        print(f"{a.what}: {len(checks) - len(bad)}/{len(checks)} checks passed", file=sys.stderr)
         return 1 if bad else 0
     checks = []
     try:

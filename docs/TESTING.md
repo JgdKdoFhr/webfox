@@ -13,7 +13,8 @@ What works:
   first page it asks "Press Back again to exit webfox".
 - Typing with LG's on-screen keyboard. It opens when you click a text field or press OK on it, not when a page or
   the arrow keys move to a field.
-- The arrow keys move from link to link (cyan frame), OK opens; where nothing is left they scroll.
+- The arrow keys move from link to link (cyan frame), OK opens; where nothing is left they scroll. Up at the top of a
+  page goes to the toolbar and then the tabs; OK on a tab switches to it.
 - Extensions from addons.mozilla.org, including the full uBlock Origin and Privacy Badger.
 - At most 5 tabs stay loaded at a time; older tabs unload to save memory and reload when you select them.
 - No telemetry, studies, sponsored content or Mozilla account.
@@ -24,8 +25,7 @@ Known limits of this version:
 - Sites that offer video only as H.264 or HEVC don't play, and Jellyfin's direct play doesn't work. That needs
   LG's hardware decoder, which is planned.
 - No DRM video (Netflix and similar).
-- The arrow keys don't reach into frames and some web components yet, and don't move from the page to the toolbar and
-  the tabs; use the pointer there.
+- The arrow keys don't reach into frames and some web components yet; use the pointer there.
 - Pages don't get the Back key, so YouTube's TV interface can't use it.
 - No copy and paste: webOS offers apps no clipboard.
 - Firefox's content sandbox cannot run in webOS's app environment, so a security hole in Firefox could reach
@@ -68,7 +68,7 @@ webfox version (Menu > Help > About webfox, or the IPK file name):
 3. Address bar: does LG's keyboard come up when you click it or press OK, and does typing work?
 4. Remote: pointer, scroll wheel, OK. Hold OK on a link or a tab for half a second: does a menu open? Back: does it
    close a menu and Help > About, go back a page, and ask before exiting? Arrow keys: does the cyan frame move to
-   the link you expect, and does OK open it?
+   the link you expect, and does OK open it? Up at the top of a page: do you get to the toolbar and the tabs?
 5. Menus: the menu button (three lines), context menus, the settings page. Anything off screen or unreadable?
 6. Video: a YouTube video at 720p and at 1080p for a few minutes each. Smooth, stuttering, or no picture?
    (Hold OK on the video > Stats for nerds shows the dropped frames.)

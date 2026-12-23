@@ -10,6 +10,11 @@
     --button-background-color-ghost-active: -moz-menuhover !important;
     --button-text-color-ghost-active: -moz-menuhovertext !important;
   }
+  /* Focus frames (toolbar buttons, address bar, tabs) for the remote's arrow keys (#48): 3 px instead of 2, readable
+     from the couch; the colour stays the theme's accent (strong cyan) */
+  :root {
+    --focus-outline-width: 3px !important;
+  }
 }
 
 /* Web pages: a focus frame that is visible from the couch when the remote's arrow keys move the focus (#48,

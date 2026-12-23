@@ -13,7 +13,9 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
   came from. On the first page, Back asks "Press Back again to exit webfox" (#48, #54).
 - The arrow keys move the focus to the nearest link, button or field in that direction, with a cyan frame, and OK
   opens it; where nothing is left in that direction they scroll as before. Pages that use the arrow keys themselves
-  get them first (#48). Switch off: `webfox.remote.arrowNavigation`.
+  get them first (#48). Up at the top of a page goes to the toolbar, Up again to the tabs: Left and Right move along
+  them, OK opens, Down goes back. Thicker focus frames in the toolbar and the tabs. Switch off:
+  `webfox.remote.arrowNavigation`.
 
 ### Changed
 

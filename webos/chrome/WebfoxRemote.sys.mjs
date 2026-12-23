@@ -15,11 +15,21 @@
 //   4. a tab without history that was opened from another tab (a link opening a new tab): close it, back to that tab
 //   5. otherwise "Press Back again to exit webfox"; a second Back within EXIT_HINT_MS quits (session restore keeps
 //      the tabs)
-// Pages do not see Back yet (YouTube's TV interface expects it, #49). The arrow keys on web pages: see
-// WebfoxSpatialNavChild.sys.mjs, registered here.
+// Pages do not see Back yet (YouTube's TV interface expects it, #49). In the toolbar or the tabs, Back returns to the
+// page.
+//
+// Arrow keys (#48): on web pages WebfoxSpatialNavChild.sys.mjs (registered here) moves between links and fields; Up
+// at the top of a page comes here (WebfoxSpatialNavParent.sys.mjs) and goes to the toolbar. Here:
+//   toolbar (nav-bar): Left/Right through its buttons and the address bar as one row, Up to the tabs, Down to the
+//     page; OK is Firefox's (buttons: ToolbarKeyboardNavigator; address bar: LG's keyboard, Firefox patch 0016)
+//   tabs: Left/Right move Firefox's tab focus frame without switching tabs (each switch would reload unloaded tabs),
+//     past the last tab to the new-tab button; OK switches to the tab and goes to the page; Down to the toolbar
+//   a blank page (about:blank, no page script to ask): Up to the toolbar
+// Open popups, dialogs and the address bar's results keep their keys. webfox.remote.arrowNavigation = false: off.
 
 const EXIT_HINT_MS = 3000;
 const EXIT_HINT_ID = "webfox-back-exit";
+const NAV_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"]);
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -34,6 +44,8 @@ export const WebfoxRemote = {
   _started: false,
   // open popups per window, innermost last (popupshown/popuphidden)
   _popups: new WeakMap(),
+  // the toolbar stop that had the focus last, per window
+  _lastStop: new WeakMap(),
   _exitUntil: 0,
   // last action, for tools/remote-test.py
   lastAction: null,
@@ -48,6 +60,7 @@ export const WebfoxRemote = {
       // arrow keys on web pages: WebfoxSpatialNavChild.sys.mjs, in the content process; its keydown listener is in
       // the system group, so the page's own handlers come first
       ChromeUtils.registerWindowActor("WebfoxSpatialNav", {
+        parent: { esModuleURI: "resource://webfox/WebfoxSpatialNavParent.sys.mjs" },
         child: {
           esModuleURI: "resource://webfox/WebfoxSpatialNavChild.sys.mjs",
           events: { keydown: { mozSystemGroup: true } },
@@ -87,6 +100,9 @@ export const WebfoxRemote = {
       case "keydown":
       case "keyup":
         if (event.key !== "BrowserBack" || !event.isTrusted) {
+          if (event.type === "keydown" && NAV_KEYS.has(event.key)) {
+            this.onNavKey(win, event);
+          }
           return;
         }
         // nothing else gets it: no history AppCommand from Firefox's widget, no page, no menu
@@ -183,6 +199,10 @@ export const WebfoxRemote = {
       browser.focus();
       return "revert address bar";
     }
+    if (this.zone(win).kind) {
+      browser.focus();
+      return "back to page";
+    }
 
     if (gBrowser.canGoBack) {
       gBrowser.goBack();
@@ -209,6 +229,187 @@ export const WebfoxRemote = {
     this._exitUntil = now + EXIT_HINT_MS;
     this.showExitHint(win);
     return "exit hint";
+  },
+
+  // --- arrow keys in the toolbar and the tabs (#48)
+
+  // Where the focus is: { kind: "toolbar" | "tabs" | "blank" | null, el }
+  zone(win) {
+    // the window's own focused element (for a page: its <browser>), also while another window is active
+    const el = Services.focus.getFocusedElementForWindow(win, false, {});
+    if (!el) {
+      return { kind: null, el };
+    }
+    if (el.closest("#nav-bar")) {
+      return { kind: "toolbar", el };
+    }
+    if (el.closest("#TabsToolbar")) {
+      return { kind: "tabs", el };
+    }
+    const browser = win.gBrowser?.selectedBrowser;
+    if (el === browser && browser.currentURI?.spec === "about:blank") {
+      return { kind: "blank", el };
+    }
+    return { kind: null, el };
+  },
+
+  onNavKey(win, event) {
+    if (!event.isTrusted || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    if (!win.gBrowser || !Services.prefs.getBoolPref("webfox.remote.arrowNavigation", true)) {
+      return;
+    }
+    if ((this._popups.get(win) || []).some(p => p.state === "open") || win.gDialogBox?.isOpen) {
+      return;
+    }
+    const { kind, el } = this.zone(win);
+    let action = null;
+    try {
+      if (kind === "toolbar") {
+        action = this.toolbarKey(win, el, event.key);
+      } else if (kind === "tabs") {
+        action = this.tabsKey(win, el, event.key);
+      } else if (kind === "blank" && event.key === "ArrowUp") {
+        action = this.enterToolbar(win);
+      }
+    } catch (e) {
+      log(`${event.key} failed: ${e}
+${e?.stack || ""}`);
+    }
+    if (action) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.lastAction = action;
+    }
+  },
+
+  // The toolbar's stops from left to right: its buttons (not the ones inside the address bar) and the address bar
+  toolbarStops(win) {
+    const bar = win.document.getElementById("nav-bar");
+    const stops = [];
+    for (const el of bar?.querySelectorAll("toolbarbutton, #urlbar-input") || []) {
+      if (el.id !== "urlbar-input" && el.closest("#urlbar-container, #urlbar")) {
+        continue;
+      }
+      if (el.disabled || el.getAttribute("keyNav") === "false" || el.closest("panel, menupopup")) {
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || !el.checkVisibility({ checkVisibilityCSS: true })) {
+        continue;
+      }
+      stops.push({ el, left: r.left });
+    }
+    stops.sort((a, b) => a.left - b.left);
+    return stops.map(s => s.el).filter((el, i, all) => !all.some(o => o !== el && el.contains(o)));
+  },
+
+  focusStop(win, el, remember = true) {
+    if (remember) {
+      this._lastStop.set(win, el);
+    }
+    if (el.id === "urlbar-input") {
+      win.gURLBar.focus();
+    } else if (win.ToolbarKeyboardNavigator?._focusButton) {
+      win.ToolbarKeyboardNavigator._focusButton(el); // focusable only while it has the focus, as Firefox does it
+    } else {
+      el.setAttribute("tabindex", "-1");
+      el.focus();
+    }
+  },
+
+  // From the page or the tabs: the stop that had the focus last, otherwise the address bar
+  enterToolbar(win) {
+    const stops = this.toolbarStops(win);
+    const last = this._lastStop.get(win);
+    const target = stops.includes(last) ? last : stops.find(el => el.id === "urlbar-input") || stops[0];
+    if (!target) {
+      return null;
+    }
+    this.focusStop(win, target);
+    return "toolbar";
+  },
+
+  enterTabs(win) {
+    const tabs = win.gBrowser.tabContainer;
+    win.gBrowser.selectedTab.focus();
+    tabs.ariaFocusedItem = win.gBrowser.selectedTab;
+    return "tabs";
+  },
+
+  toolbarKey(win, el, key) {
+    if (el.id === "urlbar-input" && win.gURLBar.view.isOpen) {
+      return null; // the results: Firefox's keys
+    }
+    switch (key) {
+      case "ArrowLeft":
+      case "ArrowRight": {
+        const stops = this.toolbarStops(win);
+        const i = stops.findIndex(s => s === el || s.contains(el));
+        const next = stops[i + ((key === "ArrowRight") !== win.RTL_UI ? 1 : -1)];
+        if (next) {
+          this.focusStop(win, next);
+          return "toolbar move";
+        }
+        return "toolbar end"; // stay, and keep the caret of the address bar where it is
+      }
+      case "ArrowUp":
+        this._lastStop.set(win, el);
+        return this.enterTabs(win);
+      case "ArrowDown":
+        this._lastStop.set(win, el);
+        win.gBrowser.selectedBrowser.focus();
+        return "page";
+    }
+    return null; // OK: the button's or the address bar's own
+  },
+
+  tabsKey(win, el, key) {
+    const gBrowser = win.gBrowser;
+    const tabs = gBrowser.tabContainer;
+    const items = tabs.ariaFocusableItems;
+    const newTab = win.document.getElementById("tabs-newtab-button");
+    const onNewTab = el === newTab;
+    const current = onNewTab ? null : tabs.ariaFocusedItem || gBrowser.selectedTab;
+    const i = items.indexOf(current);
+    const forward = (key === "ArrowRight") !== win.RTL_UI;
+    switch (key) {
+      case "ArrowLeft":
+      case "ArrowRight":
+        if (onNewTab) {
+          if (forward) {
+            return "tabs end";
+          }
+          this.enterTabs(win);
+          tabs.ariaFocusedItem = items.at(-1);
+          tabs.arrowScrollbox?.ensureElementIsVisible?.(items.at(-1));
+          return "tabs move";
+        }
+        if (items[i + (forward ? 1 : -1)]) {
+          const item = items[i + (forward ? 1 : -1)];
+          tabs.ariaFocusedItem = item;
+          tabs.arrowScrollbox?.ensureElementIsVisible?.(item);
+          return "tabs move";
+        }
+        if (forward && newTab?.checkVisibility()) {
+          this.focusStop(win, newTab, false); // no toolbar stop
+          return "tabs move";
+        }
+        return "tabs end";
+      case "ArrowUp":
+        return "tabs top";
+      case "ArrowDown":
+        return this.enterToolbar(win);
+      case "Enter":
+        if (current?.localName === "tab") {
+          gBrowser.selectedTab = current;
+          gBrowser.selectedBrowser.focus();
+          return "select tab";
+        }
+        return null; // tab group labels, the new-tab button: Firefox's own
+    }
+    return null;
   },
 
   // Close the innermost open popup, or go back one subview in a panel. Returns what it did, or null.

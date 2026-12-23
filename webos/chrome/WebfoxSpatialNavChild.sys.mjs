@@ -7,13 +7,14 @@
 //
 // - Pages first: the listener is in the system group, after the page's own handlers; a page that uses an arrow key
 //   itself (players, games, menus) calls preventDefault, and webfox leaves the key alone.
-// - Nothing visible in that direction: the key does what it did before, the page scrolls.
+// - Nothing visible in that direction: the key does what it did before, the page scrolls. Up at the very top (nothing
+//   above, nothing left to scroll up) goes to webfox's toolbar (WebfoxRemote.sys.mjs, through the parent actor).
 // - Text fields keep Left/Right while the caret can still move, text areas also Up/Down inside the text, rich
 //   editors (contenteditable) and sliders keep their keys. Moving onto a field does not open LG's keyboard
 //   (Firefox patch 0016, widget.gtk.on-screen-keyboard.user-request-only): OK or a click does.
 // - OK (Enter) on a focused element that Enter does not activate by itself (role="button" and the like) clicks it.
 // - The focus frame is in webfox-ui.css (:focus-visible on web pages).
-// Not yet: elements inside shadow DOM and frames, moving from the page to the toolbar and the tabs.
+// Not yet: elements inside shadow DOM and frames.
 // webfox.remote.arrowNavigation = false switches it off.
 
 const lazy = {};
@@ -61,11 +62,27 @@ export class WebfoxSpatialNavChild extends JSWindowActorChild {
     }
     const next = this.findNext(current, direction);
     if (!next) {
-      return; // the page scrolls as before
+      if (direction === "up" && !this.canScrollUp(current)) {
+        event.preventDefault();
+        this.sendAsyncMessage("WebfoxSpatialNav:ExitUp");
+      }
+      return; // otherwise the page scrolls as before
     }
     event.preventDefault();
     next.focus({ focusVisible: true, preventScroll: true });
     next.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  // Up would still scroll something: the page, or a scrolled box around the focused element (or the viewport centre)
+  canScrollUp(current) {
+    const win = this.contentWindow;
+    let el = current || this.document.elementFromPoint(win.innerWidth / 2, win.innerHeight / 2);
+    for (; el && el !== this.document.documentElement; el = el.parentElement) {
+      if (el.scrollTop > 0 && /auto|scroll/.test(win.getComputedStyle(el).overflowY)) {
+        return true;
+      }
+    }
+    return (this.document.scrollingElement?.scrollTop || 0) > 0;
   }
 
   focusedElement() {
