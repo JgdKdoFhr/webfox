@@ -10,6 +10,8 @@ dir as tools/package-webos.sh does. No web server needed: the test pages are dat
 
     tools/remote-test.py [--port N] state   last action, open popups per window
     tools/remote-test.py [--port N] back    every step below; opens and closes its own tabs and windows
+    tools/remote-test.py [--port N] arrows  the arrow keys on a test page (WebfoxSpatialNavChild.sys.mjs), in the
+                                            first tab of a freshly started browser (Marionette's content context)
 
 Steps: app menu (subview back, close), context menu (submenu, menu), window-modal and tab-modal prompts, a settings
 page dialog, the find bar, the address bar (results, typed text), fullscreen, history back (the page must not see the
@@ -23,6 +25,7 @@ import json
 import os
 import sys
 import time
+import urllib.parse
 
 spec = importlib.util.spec_from_file_location("fxq", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fxq.py"))
 fxq = importlib.util.module_from_spec(spec)
@@ -278,6 +281,105 @@ R._exitUntil = 0;
 """
 
 
+# --- arrow keys (#48): a test page in the first tab; keys through nsITextInputProcessor, like the remote's
+ARROW_PAGE = "data:text/html," + urllib.parse.quote("""<!doctype html><title>arrows</title>
+<style>body{margin:0;font:20px sans-serif} .row{display:flex;gap:60px;margin:40px}
+a,button,input,[tabindex]{display:inline-block;width:160px;height:40px}</style>
+<div class=row><a id=a1 href=#a1>A1</a><a id=a2 href=#a2>A2</a><a id=a3 href=#a3>A3</a></div>
+<div class=row><button id=b1>B1</button><input id=t1 value="hello"><button id=b3>B3</button></div>
+<div class=row><div id=r1 role=button tabindex=0 onclick="document.title='clicked r1'">R1</div>
+  <div id=skip tabindex=-1>container</div><div id=game tabindex=0>game</div></div>
+<div style="height:3000px"></div><a id=far href=#far>far</a>
+<script>
+document.getElementById("game").addEventListener("keydown", e => {
+  if (e.key == "ArrowRight") { e.preventDefault(); document.title = "game got ArrowRight"; }
+});
+</script>""")
+
+PRESS = r"""
+const key = arguments[0];
+const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+if (!tip.beginInputTransactionForTests(win)) throw new Error("no input transaction");
+const codes = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Enter: 13 };
+const ev = new win.KeyboardEvent("", { key, code: key, keyCode: codes[key] });
+tip.keydown(ev);
+tip.keyup(ev);
+await sleep(400);
+return true;
+"""
+
+STATE_JS = """return { focus: document.activeElement?.id || document.activeElement?.localName, y: Math.round(scrollY),
+  title: document.title, caret: document.activeElement?.selectionStart ?? null };"""
+
+
+def arrows(m):
+    checks = []
+
+    def check(name, ok, info=None):
+        checks.append({"name": name, "ok": bool(ok), "info": info})
+
+    def chrome(body, *args):
+        w = ("const done = arguments[arguments.length - 1];(async () => {" + PRELUDE + body +
+             "})().then(done, e => done({ error: String(e), stack: e.stack }));")
+        m.cmd("Marionette:SetContext", {"value": "chrome"})
+        return m.cmd("WebDriver:ExecuteAsyncScript", {"script": w, "args": list(args)}).get("value")
+
+    def press(key):
+        chrome(PRESS.replace("const key = arguments[0];", f"const key = {json.dumps(key)};"))
+        return content(STATE_JS)
+
+    def content(js):
+        m.cmd("Marionette:SetContext", {"value": "content"})
+        try:
+            return m.cmd("WebDriver:ExecuteScript", {"script": js, "args": []}).get("value")
+        finally:
+            m.cmd("Marionette:SetContext", {"value": "chrome"})
+
+    chrome("gB.selectedTab = gB.tabs[0]; await sleep(200);")
+    m.cmd("Marionette:SetContext", {"value": "content"})
+    m.cmd("WebDriver:Navigate", {"url": ARROW_PAGE})
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    chrome("gB.selectedBrowser.focus(); await sleep(300);")
+
+    st = press("ArrowDown")
+    check("nothing focused: Down starts at the top left", st["focus"] == "a1", st)
+    st = press("ArrowRight")
+    check("Right: next link in the row", st["focus"] == "a2", st)
+    press("ArrowRight")
+    st = press("ArrowRight")
+    check("Right at the end of the row: stays (nothing there)", st["focus"] == "a3", st)
+    st = press("ArrowDown")
+    check("Down: the button below", st["focus"] == "b3", st)
+    st = press("ArrowLeft")
+    check("Left: onto the text field", st["focus"] == "t1", st)
+    caret = st["caret"]
+    st = press("ArrowRight" if caret == 0 else "ArrowLeft")
+    check("in the text field: the caret moves, the focus stays", st["focus"] == "t1" and st["caret"] != caret, st)
+    content("document.activeElement.setSelectionRange(0, 0);")
+    st = press("ArrowLeft")
+    check("caret at the start: Left leaves the field", st["focus"] == "b1", st)
+    st = press("ArrowDown")
+    check("Down: role=button element below (tabindex=-1 container skipped)", st["focus"] == "r1", st)
+    st = press("Enter")
+    check("OK on a role=button element clicks it", st["title"] == "clicked r1", st)
+    st = press("ArrowRight")
+    check("Right skips the tabindex=-1 container", st["focus"] == "game", st)
+    st = press("ArrowRight")
+    check("a page that uses the key itself gets it", st["focus"] == "game" and st["title"] == "game got ArrowRight", st)
+    content("document.getElementById('r1').focus();")
+    y0 = content(STATE_JS)["y"]
+    st = press("ArrowDown")
+    check("nothing visible below: the page scrolls, the focus stays", st["focus"] == "r1" and st["y"] > y0, st)
+    chrome('Services.prefs.setBoolPref("webfox.remote.arrowNavigation", false);')
+    try:
+        content("scrollTo(0, 0); document.getElementById('a1').focus();")
+        st = press("ArrowRight")
+        check("webfox.remote.arrowNavigation = false: arrows don't move the focus", st["focus"] == "a1", st)
+    finally:
+        chrome('Services.prefs.clearUserPref("webfox.remote.arrowNavigation");')
+    return checks
+
+
 def run(m, script):
     wrapped = ("const done = arguments[arguments.length - 1];"
                "(async () => {" + script + "})().then(done, e => done({ error: String(e), stack: e.stack }));")
@@ -287,7 +389,7 @@ def run(m, script):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=fxq.PORT)
-    ap.add_argument("what", choices=["state", "back"])
+    ap.add_argument("what", choices=["state", "back", "arrows"])
     a = ap.parse_args()
     # the test opens prompts itself: Marionette must not dismiss them
     m = fxq.Marionette(port=a.port, capabilities={"unhandledPromptBehavior": "ignore"})
@@ -295,6 +397,12 @@ def main():
     if a.what == "state":
         print(json.dumps(run(m, PRELUDE + STATE_BODY), indent=2, ensure_ascii=False))
         return 0
+    if a.what == "arrows":
+        checks = arrows(m)
+        print(json.dumps(checks, indent=2, ensure_ascii=False))
+        bad = [c for c in checks if not c["ok"]]
+        print(f"arrows: {len(checks) - len(bad)}/{len(checks)} checks passed", file=sys.stderr)
+        return 1 if bad else 0
     checks = []
     try:
         for name, body, *background in STEPS:

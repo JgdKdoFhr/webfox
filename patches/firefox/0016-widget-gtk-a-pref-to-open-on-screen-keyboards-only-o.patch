@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 21:11:09 +0100
+Subject: [PATCH] widget/gtk: a pref to open on-screen keyboards only on a
+ click or tap
+
+widget.gtk.on-screen-keyboard.user-request-only (default false): when
+true, an editor that gets focus by script or with the keyboard sets
+GTK_INPUT_HINT_INHIBIT_OSK in the GtkIMContext's input-hints. A click or
+tap (or script while handling one) does not, and a click into the
+focused editor sets the hints again, so an input method can show its
+keyboard again. Other changes of the focused editor keep the state.
+
+For TV remotes, where the arrow keys move the focus across text fields
+and LG's keyboard must not open on its own (webfox #48).
+
+diff --git a/modules/libpref/init/StaticPrefList.yaml b/modules/libpref/init/StaticPrefList.yaml
+index 44e9dce..8d7b5ac 100644
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -20367,6 +20367,15 @@
+   value: true
+   mirror: always
+ 
++# Whether on-screen keyboards should open only when the user asks for one: a
++# click or tap into a text field. Focus moved by script or with the keyboard
++# then sets GTK_INPUT_HINT_INHIBIT_OSK. For TV remotes, where the arrow keys
++# move the focus across text fields.
++- name: widget.gtk.on-screen-keyboard.user-request-only
++  type: RelaxedAtomicBool
++  value: false
++  mirror: always
++
+ # Whether we hide the pointer while typing on Linux
+ - name: widget.gtk.hide-pointer-while-typing.enabled
+   type: RelaxedAtomicBool
+diff --git a/widget/gtk/IMContextWrapper.cpp b/widget/gtk/IMContextWrapper.cpp
+index 28fe913..93afbda 100644
+--- a/widget/gtk/IMContextWrapper.cpp
++++ b/widget/gtk/IMContextWrapper.cpp
+@@ -18,6 +18,7 @@
+ #include "mozilla/MiscEvents.h"
+ #include "mozilla/Preferences.h"
+ #include "mozilla/StaticPrefs_intl.h"
++#include "mozilla/StaticPrefs_widget.h"
+ #include "mozilla/glean/WidgetGtkMetrics.h"
+ #include "mozilla/TextEventDispatcher.h"
+ #include "mozilla/TextEvents.h"
+@@ -1256,6 +1257,36 @@ void IMContextWrapper::SetInputContext(nsWindow* aCaller,
+            this, aCaller, ToString(aContext->mIMEState.mEnabled).c_str(),
+            NS_ConvertUTF16toUTF8(aContext->mHTMLInputType).get()));
+ 
++  // On-screen keyboards only for a click or tap (also when script moves the
++  // focus while handling one). Focus moved by script or the keyboard inhibits
++  // them; other changes of the focused editor keep the current state. Decided
++  // before the checks below, so a focus change that arrives before the window
++  // is focused (the first one after a start) counts too.
++  bool inhibitOSK = false;
++  bool userRequestedOSK = false;
++  if (StaticPrefs::widget_gtk_on_screen_keyboard_user_request_only() &&
++      aAction) {
++    switch (aAction->mCause) {
++      case InputContextAction::CAUSE_MOUSE:
++      case InputContextAction::CAUSE_TOUCH:
++      case InputContextAction::CAUSE_LONGPRESS:
++      case InputContextAction::CAUSE_UNKNOWN_DURING_NON_KEYBOARD_INPUT:
++        userRequestedOSK = true;
++        break;
++      default:
++        inhibitOSK =
++            aAction->mFocusChange != InputContextAction::FOCUS_NOT_CHANGED ||
++            mInhibitOSK;
++        break;
++    }
++  }
++  // a click into the focused editor asks again (the keyboard may be closed)
++  const bool reapplyHints =
++      inhibitOSK != mInhibitOSK ||
++      (userRequestedOSK &&
++       aAction->mFocusChange == InputContextAction::FOCUS_NOT_CHANGED);
++  mInhibitOSK = inhibitOSK;
++
+   if (aCaller != mLastFocusedWindow) {
+     MOZ_LOG(gIMELog, LogLevel::Error,
+             ("0x%p   SetInputContext(), FAILED, "
+@@ -1274,6 +1305,12 @@ void IMContextWrapper::SetInputContext(nsWindow* aCaller,
+ 
+   if (sLastFocusedContext != this) {
+     mInputContext = *aContext;
++    // set input-purpose and input-hints when this context gets IME focus,
++    // otherwise the first focused editor after the window got focus has none
++    if (StaticPrefs::widget_gtk_on_screen_keyboard_user_request_only() &&
++        mInputContext.mIMEState.IsEditable()) {
++      mSetInputPurposeAndInputHints = true;
++    }
+     MOZ_LOG(gIMELog, LogLevel::Debug,
+             ("0x%p   SetInputContext(), succeeded, "
+              "but we're not active",
+@@ -1298,6 +1335,10 @@ void IMContextWrapper::SetInputContext(nsWindow* aCaller,
+   mSetInputPurposeAndInputHints = false;
+ 
+   if (!changingEnabledState || !mInputContext.mIMEState.IsEditable()) {
++    if (reapplyHints && mInputContext.mIMEState.IsEditable() &&
++        mIMEFocusState == IMEFocusState::Focused) {
++      SetInputPurposeAndInputHints();
++    }
+     return;
+   }
+ 
+@@ -1368,9 +1409,13 @@ void IMContextWrapper::SetInputPurposeAndInputHints() {
+ 
+   // Although GtkInputHints is enum type, value is bit field.
+   gint hints = GTK_INPUT_HINT_NONE;
+-  if (mInputContext.mHTMLInputMode.EqualsLiteral("none")) {
++  if (mInputContext.mHTMLInputMode.EqualsLiteral("none") || mInhibitOSK) {
+     hints |= GTK_INPUT_HINT_INHIBIT_OSK;
+   }
++  MOZ_LOG(gIMELog, LogLevel::Info,
++          ("0x%p SetInputPurposeAndInputHints(), purpose=%d, "
++           "inhibit-osk=%s",
++           this, purpose, ToChar(!!(hints & GTK_INPUT_HINT_INHIBIT_OSK))));
+ 
+   if (mInputContext.mAutocapitalize.EqualsLiteral("characters")) {
+     hints |= GTK_INPUT_HINT_UPPERCASE_CHARS;
+diff --git a/widget/gtk/IMContextWrapper.h b/widget/gtk/IMContextWrapper.h
+index f84b296..bb0b20e 100644
+--- a/widget/gtk/IMContextWrapper.h
++++ b/widget/gtk/IMContextWrapper.h
+@@ -485,6 +485,10 @@ class IMContextWrapper final : public TextEventDispatcherListener {
+   // mSetInputPurposeAndInputHints is set if `SetInputContext` wants `Focus`
+   // to set input-purpose and input-hints.
+   bool mSetInputPurposeAndInputHints;
++  // mInhibitOSK is set if widget.gtk.on-screen-keyboard.user-request-only is
++  // true and the editor got focus without a click or tap (script, keyboard).
++  // input-hints then contain GTK_INPUT_HINT_INHIBIT_OSK.
++  bool mInhibitOSK = false;
+   // mPendingSetSurrounding is set if "retrieve_surrounding" signal is received
+   // but the surrounding text is not set yet. We retry setting the surrounding
+   // text when selection is changed in Gecko.

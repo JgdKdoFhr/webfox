@@ -1,4 +1,5 @@
-/* webfox UI adjustments for the TV. Loaded by webfox.cfg as a user sheet, for the browser window only. */
+/* webfox UI adjustments for the TV. Loaded by webfox.cfg as a user sheet: the browser window, and the focus frame on
+   web pages. */
 @-moz-document url("chrome://browser/content/browser.xhtml") {
   /* Entries in panels (app menu, extensions, downloads, bookmarks) are Firefox's "ghost buttons" with a faint hover
      tint. On the TV they highlight like context menus instead: the menu highlight colours (strong cyan in webfox's
@@ -8,5 +9,16 @@
     --button-text-color-ghost-hover: -moz-menuhovertext !important;
     --button-background-color-ghost-active: -moz-menuhover !important;
     --button-text-color-ghost-active: -moz-menuhovertext !important;
+  }
+}
+
+/* Web pages: a focus frame that is visible from the couch when the remote's arrow keys move the focus (#48,
+   WebfoxSpatialNavChild.sys.mjs), also on pages that hide it. Strong cyan with a dark inner ring, so it shows on light
+   and dark pages. A user sheet with !important wins over the page's own styles. */
+@-moz-document url-prefix("http:"), url-prefix("https:"), url-prefix("file:"), url-prefix("data:") {
+  :focus-visible {
+    outline: 3px solid #00C8F0 !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 2px #0B1622 !important;
   }
 }

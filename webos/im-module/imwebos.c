@@ -2,7 +2,10 @@
  *
  * webOS (LSM compositor) shows its virtual keyboard through LG's text_model protocol (an extended Wayland
  * text_input v1). This module binds text_model_factory on GDK's wl_display and, for the focused widget:
- *   focus in   -> text_model.activate + show_input_panel (+ content type from GtkInputPurpose/Hints)
+ *   focus in   -> text_model.activate + show_input_panel (+ content type from GtkInputPurpose/Hints), unless the
+ *                 input-hints contain GTK_INPUT_HINT_INHIBIT_OSK: Firefox sets it when the focus came from script or
+ *                 the keyboard, e.g. the remote's arrow keys (widget.gtk.on-screen-keyboard.user-request-only)
+ *   OK (Enter) in a focused field without the keyboard, or a click into it -> open the keyboard
  *   commit     -> GtkIMContext "commit";  preedit -> "preedit-changed"
  *   keysym     -> synthesized GDK key events (Enter, BackSpace, arrows ... reach the widget normally)
  *   focus out  -> deactivate + hide_input_panel
@@ -77,7 +80,11 @@ typedef struct {
   GdkWindow *client_window;
   struct text_model *model;
   uint32_t serial;
-  gboolean active;
+  gboolean active;               /* text_model activated */
+  gboolean focused;              /* between focus_in and focus_out */
+  gboolean panel_shown;          /* LG's keyboard is up (input_panel_state) */
+  gboolean typed;                /* text came from a physical keyboard since focus_in: Enter stays Enter */
+  gboolean swallow_release;      /* the Enter press opened the keyboard: drop its release too */
   gchar *preedit;
   GdkRectangle cursor;
 } GtkIMContextWebos;
@@ -174,7 +181,12 @@ tm_keysym (void *data, struct text_model *m, uint32_t serial, uint32_t time, uin
 
 static void tm_enter (void *d, struct text_model *m, struct wl_surface *s) { DBG ("enter"); }
 static void tm_leave (void *d, struct text_model *m) { DBG ("leave"); }
-static void tm_input_panel_state (void *d, struct text_model *m, uint32_t state) { DBG ("panel %s", state ? "shown" : "hidden"); }
+static void
+tm_input_panel_state (void *d, struct text_model *m, uint32_t state)
+{
+  IM_WEBOS (d)->panel_shown = state != 0;
+  DBG ("panel %s", state ? "shown" : "hidden");
+}
 static void tm_input_panel_rect (void *d, struct text_model *m, int32_t x, int32_t y, uint32_t w, uint32_t h)
 {
   DBG ("panel rect %d,%d %ux%u", x, y, w, h);
@@ -243,6 +255,7 @@ activate (GtkIMContextWebos *c)
   text_model_set_content_type (c->model, content_hint (hints, purpose), content_purpose (purpose));
   text_model_activate (c->model, ++c->serial, gdk_wayland_seat_get_wl_seat (seat), surface);
   text_model_show_input_panel (c->model);
+  c->panel_shown = TRUE;
   if (c->cursor.width || c->cursor.height)
     text_model_set_cursor_rectangle (c->model, c->cursor.x, c->cursor.y, c->cursor.width, c->cursor.height);
   text_model_commit (c->model);
@@ -266,8 +279,46 @@ deactivate (GtkIMContextWebos *c)
   text_model_destroy (c->model);
   c->model = NULL;
   c->active = FALSE;
+  c->panel_shown = FALSE;
   set_preedit (c, NULL);
   DBG ("deactivate");
+}
+
+static gboolean
+osk_inhibited (GtkIMContextWebos *c)
+{
+  GtkInputHints hints = GTK_INPUT_HINT_NONE;
+
+  g_object_get (c, "input-hints", &hints, NULL);
+  return (hints & GTK_INPUT_HINT_INHIBIT_OSK) != 0;
+}
+
+/* the user asked for the keyboard: a click into the field, or OK */
+static void
+show_keyboard (GtkIMContextWebos *c)
+{
+  if (!c->active)
+    {
+      activate (c);
+      return;
+    }
+  if (c->model)
+    {
+      text_model_show_input_panel (c->model);
+      text_model_commit (c->model);
+      c->panel_shown = TRUE;
+      DBG ("show keyboard");
+    }
+}
+
+/* Firefox sets the hints again when the user clicks into the focused field (and before every focus_in) */
+static void
+hints_changed (GObject *obj, GParamSpec *pspec, gpointer data)
+{
+  GtkIMContextWebos *c = IM_WEBOS (obj);
+
+  if (c->focused && !osk_inhibited (c))
+    show_keyboard (c);
 }
 
 /* ---- GtkIMContext vfuncs ------------------------------------------------------------------------- */
@@ -283,8 +334,32 @@ im_set_client_window (GtkIMContext *ctx, GdkWindow *window)
   gtk_im_context_set_client_window (c->simple, window);
 }
 
-static void im_focus_in (GtkIMContext *ctx)  { gtk_im_context_focus_in (IM_WEBOS (ctx)->simple); activate (IM_WEBOS (ctx)); }
-static void im_focus_out (GtkIMContext *ctx) { gtk_im_context_focus_out (IM_WEBOS (ctx)->simple); deactivate (IM_WEBOS (ctx)); }
+static void
+im_focus_in (GtkIMContext *ctx)
+{
+  GtkIMContextWebos *c = IM_WEBOS (ctx);
+
+  gtk_im_context_focus_in (c->simple);
+  if (!c->focused)
+    c->typed = FALSE;
+  c->focused = TRUE;
+  if (osk_inhibited (c))
+    DBG ("focus without keyboard (OK or a click opens it)");
+  else
+    activate (c);
+}
+
+static void
+im_focus_out (GtkIMContext *ctx)
+{
+  GtkIMContextWebos *c = IM_WEBOS (ctx);
+
+  gtk_im_context_focus_out (c->simple);
+  c->focused = FALSE;
+  c->typed = FALSE;
+  c->swallow_release = FALSE;
+  deactivate (c);
+}
 
 static void
 im_reset (GtkIMContext *ctx)
@@ -300,7 +375,28 @@ im_reset (GtkIMContext *ctx)
 static gboolean
 im_filter_keypress (GtkIMContext *ctx, GdkEventKey *event)
 {
-  return gtk_im_context_filter_keypress (IM_WEBOS (ctx)->simple, event);
+  GtkIMContextWebos *c = IM_WEBOS (ctx);
+  gboolean enter = event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter ||
+                   event->keyval == GDK_KEY_ISO_Enter;
+
+  /* OK on the remote in a focused field without the keyboard opens it, instead of Enter. Not for Enter from LG's
+   * keyboard itself (send_event, see inject_key), with modifiers, or after typing on a physical keyboard. */
+  if (enter && c->focused && !c->typed && !event->send_event &&
+      !(event->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SHIFT_MASK)))
+    {
+      if (event->type == GDK_KEY_PRESS && (!c->active || !c->panel_shown))
+        {
+          show_keyboard (c);
+          c->swallow_release = TRUE;
+          return TRUE;
+        }
+      if (event->type == GDK_KEY_RELEASE && c->swallow_release)
+        {
+          c->swallow_release = FALSE;
+          return TRUE;
+        }
+    }
+  return gtk_im_context_filter_keypress (c->simple, event);
 }
 
 static void
@@ -352,7 +448,12 @@ im_set_surrounding (GtkIMContext *ctx, const gchar *text, gint len, gint cursor_
 }
 
 /* forward the fallback context's signals as our own */
-static void simple_commit (GtkIMContext *s, const gchar *str, gpointer c) { g_signal_emit_by_name (c, "commit", str); }
+static void
+simple_commit (GtkIMContext *s, const gchar *str, gpointer c)
+{
+  IM_WEBOS (c)->typed = TRUE;
+  g_signal_emit_by_name (c, "commit", str);
+}
 static void simple_preedit_changed (GtkIMContext *s, gpointer c) { g_signal_emit_by_name (c, "preedit-changed"); }
 static void simple_preedit_start (GtkIMContext *s, gpointer c) { g_signal_emit_by_name (c, "preedit-start"); }
 static void simple_preedit_end (GtkIMContext *s, gpointer c) { g_signal_emit_by_name (c, "preedit-end"); }
@@ -365,6 +466,7 @@ im_init (GtkIMContextWebos *c)
   g_signal_connect (c->simple, "preedit-changed", G_CALLBACK (simple_preedit_changed), c);
   g_signal_connect (c->simple, "preedit-start", G_CALLBACK (simple_preedit_start), c);
   g_signal_connect (c->simple, "preedit-end", G_CALLBACK (simple_preedit_end), c);
+  g_signal_connect (c, "notify::input-hints", G_CALLBACK (hints_changed), NULL);
 }
 
 static void

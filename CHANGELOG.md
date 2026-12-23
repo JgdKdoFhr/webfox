@@ -11,6 +11,15 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 - The remote's Back key works like in TV apps: it closes menus, dialogs and separate windows (About, Library,
   Page Info), leaves fullscreen and goes back a page. A tab opened from a link closes and you are back on the tab it
   came from. On the first page, Back asks "Press Back again to exit webfox" (#48, #54).
+- The arrow keys move the focus to the nearest link, button or field in that direction, with a cyan frame, and OK
+  opens it; where nothing is left in that direction they scroll as before. Pages that use the arrow keys themselves
+  get them first (#48). Switch off: `webfox.remote.arrowNavigation`.
+
+### Changed
+
+- LG's keyboard opens when you click a text field or press OK on it, no longer when a page or the arrow keys move the
+  focus to a field, for example a search box that a page focuses when it loads, or the address bar at the start
+  (Firefox patch 0016, #48).
 
 ### Fixed
 

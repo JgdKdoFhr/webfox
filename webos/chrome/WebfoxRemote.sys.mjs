@@ -15,7 +15,8 @@
 //   4. a tab without history that was opened from another tab (a link opening a new tab): close it, back to that tab
 //   5. otherwise "Press Back again to exit webfox"; a second Back within EXIT_HINT_MS quits (session restore keeps
 //      the tabs)
-// Pages do not see Back yet (YouTube's TV interface expects it, #49).
+// Pages do not see Back yet (YouTube's TV interface expects it, #49). The arrow keys on web pages: see
+// WebfoxSpatialNavChild.sys.mjs, registered here.
 
 const EXIT_HINT_MS = 3000;
 const EXIT_HINT_ID = "webfox-back-exit";
@@ -43,6 +44,20 @@ export const WebfoxRemote = {
     }
     this._started = true;
     Services.ww.registerNotification(this);
+    try {
+      // arrow keys on web pages: WebfoxSpatialNavChild.sys.mjs, in the content process; its keydown listener is in
+      // the system group, so the page's own handlers come first
+      ChromeUtils.registerWindowActor("WebfoxSpatialNav", {
+        child: {
+          esModuleURI: "resource://webfox/WebfoxSpatialNavChild.sys.mjs",
+          events: { keydown: { mozSystemGroup: true } },
+        },
+        matches: ["<all_urls>"],
+        messageManagerGroups: ["browsers"],
+      });
+    } catch (e) {
+      log(`arrow keys: ${e}`);
+    }
   },
 
   observe(subject, topic) {
