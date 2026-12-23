@@ -3,8 +3,9 @@ name: firefox-webos
 # hosted runners are too small for Firefox). The runner keeps its workspace between runs, so builds are incremental.
 #
 # SECURITY: a self-hosted runner executes whatever the workflow says. This workflow therefore NEVER runs for pull
-# requests (a PR could change the workflow itself) - only for pushes to main and manual starts by the maintainer.
-# Before the repository goes public, the runner moves to a private build repository (see the go-public checklist).
+# requests (a PR could change the workflow itself) - only for pushes to main and manual starts by the maintainer -
+# and only while the repository is private. Once it is public, firefox-webos-hosted.yml builds on GitHub's runners,
+# and the runner must be removed from the repository before the switch (#29).
 on:
   push:
     branches: [main]
@@ -34,7 +35,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'JgdKdoFhr/webfox' && github.event_name != 'pull_request'
+    if: github.repository == 'JgdKdoFhr/webfox' && github.event_name != 'pull_request' && github.event.repository.private
     runs-on: [self-hosted, webfox-build]
     timeout-minutes: 360
     steps:

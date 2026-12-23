@@ -1,7 +1,8 @@
 name: release
-# A tag vX.Y.Z creates a DRAFT GitHub release from the IPK that the firefox-webos workflow already built for that
-# commit - the build a maintainer tested on a TV. Nothing is built here, so this runs on GitHub's hosted runners,
-# never on the self-hosted build runner. A maintainer publishes the draft by hand (docs/MAINTAINING.md, "Releases").
+# A tag vX.Y.Z creates a DRAFT GitHub release from the IPK that the firefox-webos (or firefox-webos-hosted) workflow
+# already built for that commit - the build a maintainer tested on a TV. Nothing is built here, so this runs on
+# GitHub's hosted runners, never on the self-hosted build runner. A maintainer publishes the draft by hand
+# (docs/MAINTAINING.md, "Releases").
 # Tag the commit whose firefox-webos build was tested; it must be on main and its build must have succeeded.
 on:
   push:

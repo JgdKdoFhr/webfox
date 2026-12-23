@@ -1,0 +1,158 @@
+name: firefox-webos-hosted
+# Full Firefox build for the TV + IPK on GitHub's own runners, once the repository is public (#29, owner decision:
+# GitHub's runners, the owner's machine only as the fallback). Public repositories get 4 cores, 16 GB RAM and 6 hours
+# per job for free; every run starts from scratch, so a build takes a few hours. While the repository is private,
+# firefox-webos.yml builds on the self-hosted runner instead, and this workflow skips itself.
+#
+# Two jobs: the GTK stack needs Debian sid (newer wayland-scanner, as in webos-deps.yml) and runs in that container;
+# Firefox needs the runner's disk, which only a job without a container can free.
+# NOT TESTED YET: GitHub-hosted runs of private repositories are smaller and limited; the first run after going public
+# is the test (duration and disk use go into #29).
+on:
+  push:
+    branches: [main]
+    paths:
+      - patches/**
+      - mozconfigs/webos
+      - webos/**
+      - deps/versions.env
+      - tools/build.sh
+      - tools/build-webos-deps.sh
+      - tools/firefox-source.sh
+      - tools/package-webos.sh
+      - tools/bundle-libs.py
+      - tools/bootstrap-mozbuild.sh
+      - tools/setup.sh
+      - tools/setup-cross.sh
+      - branding/**
+      - .github/workflows/firefox-webos-hosted.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefox-webos-hosted
+  cancel-in-progress: true
+
+jobs:
+  deps:
+    if: github.repository == 'JgdKdoFhr/webfox' && github.event_name != 'pull_request' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    container: debian:sid
+    timeout-minutes: 120
+    steps:
+      - name: base packages (container only)
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils patch python3 \
+            clang lld llvm dpkg-dev file direnv >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            toolchain
+            .tools
+          key: tools-${{ hashFiles('deps/versions.env', 'tools/setup.sh', 'tools/setup-cross.sh') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/webos-deps-src/*.tar.*
+          key: upstream-${{ hashFiles('deps/versions.env') }}
+          restore-keys: upstream-
+      - name: project-local tools
+        run: |
+          git config --global --add safe.directory "$PWD"
+          [ -x toolchain/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-gcc ] || SETUP_SKIP_RUST=1 tools/setup.sh
+          tools/setup-cross.sh
+      - name: environment (same .envrc as on dev machines)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          direnv allow . && direnv export gha >> "$GITHUB_ENV"
+      - name: GTK stack for webOS
+        run: tools/build-webos-deps.sh
+      - name: pack the sysroot (artifacts lose symlinks)
+        run: tar -C build -cf webos-sysroot.tar webos-sysroot
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webos-sysroot-${{ github.sha }}
+          path: webos-sysroot.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: deps-logs-${{ github.sha }}
+          path: build/logs/
+
+  build:
+    needs: deps
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: free disk space (preinstalled SDKs webfox does not use; a build needs ~35 GB)
+        run: |
+          df -h / /mnt || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift \
+            /usr/local/share/powershell /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af >/dev/null 2>&1 || true
+          df -h / /mnt || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: build tree on the temporary disk, if the runner has one
+        run: |
+          mkdir -p build
+          if [ -d /mnt ] && sudo mkdir -p /mnt/webfox-obj && sudo chown "$USER" /mnt/webfox-obj; then
+            ln -s /mnt/webfox-obj build/obj-webos
+          fi
+      - name: base packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends direnv >/dev/null
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            toolchain
+            .tools
+            .mozbuild
+          key: hosted-tools-${{ hashFiles('deps/versions.env', 'tools/setup.sh', 'tools/setup-cross.sh', 'tools/bootstrap-mozbuild.sh') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/downloads
+          key: firefox-source-${{ hashFiles('deps/versions.env') }}
+      - name: project-local tools
+        run: |
+          [ -x toolchain/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-gcc ] || tools/setup.sh
+          tools/setup-cross.sh
+      - name: environment (same .envrc as on dev machines)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          direnv allow . && direnv export gha >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: webos-sysroot-${{ github.sha }}
+      - name: unpack the GTK stack
+        run: tar -C build -xf webos-sysroot.tar && rm webos-sysroot.tar
+      - name: Firefox source + patch series
+        run: tools/firefox-source.sh sync
+      - name: Mozilla toolchains (clang, host sysroot)
+        run: tools/bootstrap-mozbuild.sh
+      - name: build Firefox for webOS
+        run: tools/build.sh webos
+      - name: package IPK
+        run: tools/package-webos.sh
+      - name: disk use (for #29)
+        if: always()
+        run: df -h / /mnt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webfox-ipk-${{ github.sha }}
+          path: build/ipk/io.github.jgdkdofhr.webfox_*_arm.ipk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0    # the IPK is already compressed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: firefox-webos-logs-${{ github.sha }}
+          path: build/logs/
+          retention-days: 7
