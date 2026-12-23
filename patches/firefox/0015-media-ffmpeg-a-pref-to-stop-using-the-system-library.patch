@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 13:20:55 +0100
+Subject: [PATCH] media/ffmpeg: a pref to stop using the system library's video
+ decoders
+
+media.ffmpeg.system-video.enabled (default true). When false, the
+FFmpeg(OS library) decoder module rejects every video type, while its
+audio decoders stay in use. A webOS TV (LG C9, webOS 4.10) ships
+libavcodec 57.89 (FFmpeg 3.3) whose H.264 decoder only decodes keyframes:
+every P/B slice fails with "decode_slice_header error" /
+AVERROR_INVALIDDATA, also outside Firefox and with any thread setting.
+Firefox nevertheless advertised H.264 (and HEVC) as supported, so sites
+such as Jellyfin chose them and playback failed with "file is corrupt".
+The same library's AAC decoder works and is still needed.
+
+diff --git a/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h b/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
+index acda375..002f620 100644
+--- a/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
++++ b/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
+@@ -257,6 +257,21 @@ class FFmpegDecoderModule : public PlatformDecoderModule {
+                   PromiseFlatCString(mimeType).get());
+       return media::DecodeSupportSet{};
+     }
++
++#ifndef FFVPX_VERSION
++    // The system library's video decoders can be switched off while its audio
++    // decoders stay in use: some systems ship a libavcodec whose video
++    // decoders do not work (a webOS TV's FFmpeg 3.3 decodes only the H.264
++    // keyframes), and advertising them makes sites choose formats that fail.
++    if (videoCodec != AV_CODEC_ID_NONE &&
++        !StaticPrefs::media_ffmpeg_system_video_enabled()) {
++      MOZ_LOG_FMT(sPDMLog, LogLevel::Debug,
++                  "FFmpeg decoder rejects requested type '{}': system video "
++                  "decoders are disabled by the pref",
++                  PromiseFlatCString(mimeType).get());
++      return media::DecodeSupportSet{};
++    }
++#endif
+     AVCodecID codecId =
+         audioCodec != AV_CODEC_ID_NONE ? audioCodec : videoCodec;
+ 
+diff --git a/modules/libpref/init/StaticPrefList.yaml b/modules/libpref/init/StaticPrefList.yaml
+index bb85249..44e9dce 100644
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -12617,6 +12617,13 @@
+   #endif
+     mirror: always
+ 
++# Whether the video decoders of the system's FFmpeg library are used. Its audio
++# decoders are used either way (see media.ffmpeg.enabled for the whole library).
++-   name: media.ffmpeg.system-video.enabled
++    type: RelaxedAtomicBool
++    value: true
++    mirror: always
++
+ -   name: media.libavcodec.allow-obsolete
+     type: bool
+     value: false

@@ -6,7 +6,7 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 ## [Unreleased]
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-23
 
 First build for testers. Firefox ESR 153.9.0. Tested on an LG OLED C9 (webOS 4.10.2).
 
@@ -27,6 +27,8 @@ First build for testers. Firefox ESR 153.9.0. Tested on an LG OLED C9 (webOS 4.1
 
 - Faster start: about 3.1 s from process start to the first picture on the C9 (warm), from about 4.1 s.
 - The "security sandbox is disabled" warning can be closed, and "Don't show again" hides it for good.
+- H.264 and HEVC videos are no longer offered to sites: the TV's own decoder library decodes only their first frame
+  (pages got "file is corrupt"). YouTube uses VP9 and is not affected.
 
 ### Removed
 
@@ -37,7 +39,9 @@ First build for testers. Firefox ESR 153.9.0. Tested on an LG OLED C9 (webOS 4.1
 
 ### Known issues
 
-- No hardware video decoding and no DRM; video playback is not tested on the TV yet.
+- Video is decoded in software: YouTube plays, 720p is usable, 1080p stutters on a 2019 C9. Sites that offer only
+  H.264 or HEVC don't play, and a Jellyfin server has to convert such files. No DRM (Netflix and similar).
+- Help > About opens a window without a close button, and Back on the remote then closes webfox (#54).
 - Arrow keys scroll the page; moving from link to link is not possible yet.
 - Firefox's content sandbox cannot run in the webOS app environment.
 - Tested on one TV model so far.

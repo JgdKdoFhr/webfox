@@ -2,7 +2,7 @@
 
 Thanks for testing! webfox is a Firefox-based browser for LG webOS TVs. It is in development: things will break,
 and that is exactly what we want to find out. What works and what is switched off is listed in
-[FEATURES.md](FEATURES.md).
+[FEATURES.md](FEATURES.md); the known limits of each version are in [CHANGELOG.md](../CHANGELOG.md).
 
 ## What you need
 

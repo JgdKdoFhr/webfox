@@ -88,6 +88,7 @@ Firefox ESR, but most of it is not tested on a TV yet.
 
 | Feature | What you notice | Why | Back on? |
 |---|---|---|---|
+| H.264 and HEVC video | Sites that offer only H.264 or HEVC video don't play (YouTube uses VP9 and works); a Jellyfin server has to convert such files | The TV's own decoder library (FFmpeg 3.3) decodes only the first frame of these videos, and offering it made sites choose formats that then failed with “file is corrupt”. A hardware decoder is planned (#47) | about:config: `media.ffmpeg.system-video.enabled` (on the test TV nothing works behind it) |
 | DRM-protected video (Netflix, Disney+, Prime Video and others in the browser) | Does not play | Firefox supports the Widevine DRM module on Linux only on x86 PCs; the TV is 32-bit ARM | build (Firefox does not offer it for this platform) |
 | Picture-in-Picture | No Picture-in-Picture button on videos | webOS shows an app as one full-screen window, so a floating video window is not possible; it also costs memory. Its add-on with site fixes is not built | build (the `pictureinpicture` add-on); about:config: `media.videocontrols.picture-in-picture.enabled`, `media.videocontrols.picture-in-picture.video-toggle.enabled` (the video would not float) |
 | Plugin downloads (OpenH264, Widevine) | Nothing visible | OpenH264 is only used by video calls (not built, see below); Widevine is not available for the TV | build: `media.gmp-provider.enabled`, `media.gmp-manager.updateEnabled`, `media.gmp-gmpopenh264.enabled` |

@@ -118,6 +118,9 @@ pref("media.cache_resume_threshold", 10);
 pref("media.memory_caches_combined_limit_kb", 32768);
 pref("media.mediasource.eviction_threshold.video", 52428800);
 pref("media.mediasource.eviction_threshold.audio", 10485760);
+// the TV's own FFmpeg 3.3 decodes only H.264 keyframes, so its video decoders are not offered to sites (Firefox
+// patch 0015, #53); its AAC decoder is still used. H.264 waits for LG's hardware decoder (#47).
+pref("media.ffmpeg.system-video.enabled", false);
 // -- images (max_size_kb is ignored on 32-bit builds, so cap via the factor)
 pref("image.mem.surfacecache.size_factor", 16);
 pref("image.mem.surfacecache.min_expiration_ms", 30000);
