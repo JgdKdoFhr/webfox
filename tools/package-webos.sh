@@ -163,6 +163,8 @@ pref("toolkit.telemetry.archive.enabled", false);
 pref("app.normandy.enabled", false);
 pref("app.shield.optoutstudies.enabled", false);
 pref("nimbus.rollouts.enabled", false);
+// Firefox Labs alone keeps Nimbus (experiments) running; off, Nimbus evaluates nothing (#25, Firefox patch 0017)
+pref("nimbus.labs.enabled", false);
 pref("browser.discovery.enabled", false);
 pref("extensions.htmlaboutaddons.recommendations.enabled", false);
 pref("extensions.getAddons.cache.enabled", false);
@@ -230,6 +232,9 @@ pref("browser.urlbar.merino.endpointURL", "");
 pref("browser.urlbar.groupLabels.enabled", false);
 pref("extensions.getAddons.showPane", false);
 pref("browser.region.update.enabled", false);
+// ... and no lookup at all: without a stored region Firefox asks location.services.mozilla.com on the first start,
+// whatever browser.region.update.enabled says (#25); search engines then follow the language
+pref("browser.region.network.url", "");
 pref("extensions.systemAddon.update.enabled", false);
 // no trending searches when the address bar is opened empty: they ask the search engine before you type anything;
 // suggestions while typing stay (#23)

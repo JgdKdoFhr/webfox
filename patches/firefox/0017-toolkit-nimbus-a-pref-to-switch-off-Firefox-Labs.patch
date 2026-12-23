@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:30:32 +0100
+Subject: [PATCH] toolkit/nimbus: a pref to switch off Firefox Labs
+
+nimbus.labs.enabled (default true): when false, ExperimentAPI.labsEnabled
+is false, like with the FirefoxLabs enterprise policy, but without
+marking the browser as managed. With studies and rollouts off as well,
+Nimbus is disabled: the experiment loader does not start and evaluates
+no recipes, and the Firefox Labs section of the settings is hidden.
+(Remote Settings may still keep the experiment collections up to date
+when its startup bundle brought them; nothing reads them then.)
+
+Found in webfox's outgoing connections audit (#25): with studies and
+rollouts off, Firefox Labs alone kept Nimbus enabled.
+
+diff --git a/toolkit/components/nimbus/ExperimentAPI.sys.mjs b/toolkit/components/nimbus/ExperimentAPI.sys.mjs
+index e4041d5..c7cec85 100644
+--- a/toolkit/components/nimbus/ExperimentAPI.sys.mjs
++++ b/toolkit/components/nimbus/ExperimentAPI.sys.mjs
+@@ -505,7 +505,13 @@ export const ExperimentAPI = new (class {
+   }
+ 
+   get labsEnabled() {
+-    return Services.policies.isAllowed("FirefoxLabs");
++    // nimbus.labs.enabled = false switches Firefox Labs off without an
++    // enterprise policy (which would mark the browser as managed). With studies
++    // and rollouts off too, Nimbus is disabled and loads no recipes.
++    return (
++      Services.prefs.getBoolPref("nimbus.labs.enabled", true) &&
++      Services.policies.isAllowed("FirefoxLabs")
++    );
+   }
+ 
+   get rolloutsEnabled() {
