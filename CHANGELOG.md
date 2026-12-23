@@ -17,7 +17,8 @@ First build for testers. Firefox ESR 153.9.0. Tested on an LG OLED C9 (webOS 4.1
 - Memory guard: at most 5 loaded tabs (the least recently used ones unload and reload when selected) and a watchdog
   that frees memory when the TV runs low.
 - Hold OK on the remote to open context menus (tabs, links, images, pages).
-- webfox branding and a dark theme, also for GTK's menus, tooltips and selection colours.
+- webfox branding and a dark theme, also for GTK's menus, tooltips and selection colours; entries in menus and
+  panels highlight in the same strong cyan.
 - Optional Google Safe Browsing with your own API key (`webfox.safebrowsing.apiKey`); uBlock Origin's malware lists
   are the recommended way without Google.
 - Version and commit in the About dialog and in `/tmp/webfox.log`.

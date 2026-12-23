@@ -236,9 +236,10 @@ echo "== chrome code (tab limiter, memory watchdog, blank new tab, WebGL menu it
 mkdir -p "$A/firefox/webfox" "$A/firefox/defaults/pref"
 cp "$FXW_ROOT/webos/chrome/WebfoxMemoryGuard.sys.mjs" "$A/firefox/webfox/"
 cp "$FXW_ROOT/webos/chrome/webfox.cfg" "$A/firefox/webfox.cfg"
+cp "$FXW_ROOT/webos/chrome/webfox-ui.css" "$A/firefox/webfox/webfox-ui.css"
 cp "$FXW_ROOT/webos/chrome/autoconfig.js" "$A/firefox/defaults/pref/autoconfig.js"
 # fingerprint of the chrome code: the launcher purges Firefox's startup caches once when it changes (#43)
-(cd "$FXW_ROOT/webos/chrome" && cat WebfoxMemoryGuard.sys.mjs webfox.cfg autoconfig.js) | sha256sum | cut -c1-16 \
+(cd "$FXW_ROOT/webos/chrome" && cat WebfoxMemoryGuard.sys.mjs webfox.cfg autoconfig.js webfox-ui.css) | sha256sum | cut -c1-16 \
   > "$A/firefox/webfox/chrome.stamp"
 
 # webfox version for the About dialog, about:support and Settings; the application name, ID, version and user agent

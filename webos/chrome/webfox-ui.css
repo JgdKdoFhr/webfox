@@ -1,0 +1,12 @@
+/* webfox UI adjustments for the TV. Loaded by webfox.cfg as a user sheet, for the browser window only. */
+@-moz-document url("chrome://browser/content/browser.xhtml") {
+  /* Entries in panels (app menu, extensions, downloads, bookmarks) are Firefox's "ghost buttons" with a faint hover
+     tint. On the TV they highlight like context menus instead: the menu highlight colours (strong cyan in webfox's
+     themes), so a selected entry looks the same everywhere and reads well from the couch (owner decision, #27). */
+  panel {
+    --button-background-color-ghost-hover: -moz-menuhover !important;
+    --button-text-color-ghost-hover: -moz-menuhovertext !important;
+    --button-background-color-ghost-active: -moz-menuhover !important;
+    --button-text-color-ghost-active: -moz-menuhovertext !important;
+  }
+}
