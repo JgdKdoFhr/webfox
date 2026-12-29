@@ -133,7 +133,10 @@ jobs:
         with:
           name: webos-sysroot-${{ github.sha }}
       - name: unpack the GTK stack
-        run: tar -C build -xf webos-sysroot.tar && rm webos-sysroot.tar
+        # webos-pkg-config (mozconfigs/webos) contains this checkout's path: written here, not taken from the deps job
+        run: |
+          tar -C build -xf webos-sysroot.tar && rm webos-sysroot.tar
+          tools/build-webos-deps.sh cross
       - name: Firefox source + patch series
         run: tools/firefox-source.sh sync
       - name: Mozilla toolchains (clang, host sysroot)

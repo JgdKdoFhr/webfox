@@ -2,6 +2,8 @@
 # Cross-build the GTK3 stack for webOS (armv7, arm-webos-linux-gnueabi) into build/webos-sysroot.
 #   tools/build-webos-deps.sh            build everything missing
 #   tools/build-webos-deps.sh gtk        (re)build one component
+#   tools/build-webos-deps.sh cross      build nothing, only write the pkg-config wrapper and the cross files for an
+#                                        existing build/webos-sysroot (CI: the sysroot comes from another machine)
 # build/webos-sysroot = copy of the SDK sysroot + everything built here (installed with DESTDIR).
 # The libraries we build are bundled into the IPK later; the TV's own copies are too old.
 set -euo pipefail
@@ -207,6 +209,12 @@ build_one() {
   fi
 }
 
+if [ "${1:-}" = cross ]; then
+  [ -d "$SYSROOT/usr/include" ] || { echo "no $SYSROOT"; exit 1; }
+  make_cross
+  echo "wrappers and cross files written for $SYSROOT"
+  exit 0
+fi
 make_sysroot
 upgrade_libc
 make_cross
