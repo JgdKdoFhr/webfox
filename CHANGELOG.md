@@ -36,6 +36,8 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 - Back closed webfox from anywhere, also from Help > About, which had no other way to close (#54): LG's system UI
   kept the key for itself.
+- Opening LG's keyboard with OK could leave Enter pressed for good: the page then loaded endlessly and the address bar
+  could not be used until webfox was restarted. The keyboard now opens when OK is released (#48).
 
 ## [0.2.0] - 2026-12-23
 

@@ -5,7 +5,7 @@
  *   focus in   -> text_model.activate + show_input_panel (+ content type from GtkInputPurpose/Hints), unless the
  *                 input-hints contain GTK_INPUT_HINT_INHIBIT_OSK: Firefox sets it when the focus came from script or
  *                 the keyboard, e.g. the remote's arrow keys (widget.gtk.on-screen-keyboard.user-request-only)
- *   OK (Enter) in a focused field without the keyboard, or a click into it -> open the keyboard
+ *   OK (Enter) in a focused field without the keyboard, or a click into it -> open the keyboard (OK: on release)
  *   commit     -> GtkIMContext "commit";  preedit -> "preedit-changed"
  *   keysym     -> synthesized GDK key events (Enter, BackSpace, arrows ... reach the widget normally)
  *   focus out  -> deactivate + hide_input_panel
@@ -84,7 +84,7 @@ typedef struct {
   gboolean focused;              /* between focus_in and focus_out */
   gboolean panel_shown;          /* LG's keyboard is up (input_panel_state) */
   gboolean typed;                /* text came from a physical keyboard since focus_in: Enter stays Enter */
-  gboolean swallow_release;      /* the Enter press opened the keyboard: drop its release too */
+  gboolean open_on_release;      /* Enter is down and opens the keyboard when it is released */
   gchar *preedit;
   GdkRectangle cursor;
 } GtkIMContextWebos;
@@ -357,7 +357,7 @@ im_focus_out (GtkIMContext *ctx)
   gtk_im_context_focus_out (c->simple);
   c->focused = FALSE;
   c->typed = FALSE;
-  c->swallow_release = FALSE;
+  c->open_on_release = FALSE;
   deactivate (c);
 }
 
@@ -380,19 +380,21 @@ im_filter_keypress (GtkIMContext *ctx, GdkEventKey *event)
                    event->keyval == GDK_KEY_ISO_Enter;
 
   /* OK on the remote in a focused field without the keyboard opens it, instead of Enter. Not for Enter from LG's
-   * keyboard itself (send_event, see inject_key), with modifiers, or after typing on a physical keyboard. */
+   * keyboard itself (send_event, see inject_key), with modifiers, or after typing on a physical keyboard.
+   * Open it on the release, never on the press: once the keyboard is up, the TV sends the keys to it, the release
+   * would not reach GDK, and GDK would repeat Enter forever (endless page loads, address bar unusable). */
   if (enter && c->focused && !c->typed && !event->send_event &&
       !(event->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SHIFT_MASK)))
     {
       if (event->type == GDK_KEY_PRESS && (!c->active || !c->panel_shown))
         {
-          show_keyboard (c);
-          c->swallow_release = TRUE;
+          c->open_on_release = TRUE;
           return TRUE;
         }
-      if (event->type == GDK_KEY_RELEASE && c->swallow_release)
+      if (event->type == GDK_KEY_RELEASE && c->open_on_release)
         {
-          c->swallow_release = FALSE;
+          c->open_on_release = FALSE;
+          show_keyboard (c);
           return TRUE;
         }
     }
