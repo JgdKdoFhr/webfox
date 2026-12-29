@@ -139,7 +139,7 @@ static int libs(void) {
 
 static void *api;          /* the player object */
 static long acb_id;
-static volatile int ready, failed, acb_playing, fed_video, stop_feeding;
+static volatile int ready, failed, no_decoder, acb_playing, fed_video, stop_feeding;
 static volatile long long position_ns = -1;
 static const char *app_id = "org.fxwebos.hwvideo";
 
@@ -148,8 +148,20 @@ static void acb_state(int st, const char *name) {
   int r = acb.state(acb_id, FOREGROUND, st, &task);
   L("ACB %s = %d", name, r);
 }
+/* setDisplayWindow is a bus call: at 60 a second the display service rejects them. So one at a time: place_poll() sends
+ * the newest place when the last one is answered (or after 300 ms). */
+static volatile long win_task;
+static volatile long long win_sent, win_took;
+static volatile int win_busy, win_ok, win_bad;
 static void on_acb(long id, long task, long ev, long app, long play, const char *reply) {
-  L("acb event %ld app %ld play %ld: %.300s", ev, app, play, reply ? reply : "-");
+  static int logged;
+  if (ev < 0 ? win_bad++ < 3 : logged++ < 40)
+    L("acb event %ld task %ld app %ld play %ld: %.900s", ev, task, app, play, reply ? reply : "-");
+  if (win_busy && (task == win_task || win_task == -1)) {
+    win_took += now_ms() - win_sent;
+    if (ev >= 0) win_ok++;
+    win_busy = 0;
+  }
 }
 static void on_event(int type, long long num, const char *str) { /* LG's thread */
   static int logged;
@@ -183,6 +195,10 @@ static void on_event(int type, long long num, const char *str) { /* LG's thread 
       if (str && acb.adata) acb.adata(acb_id, str, NULL);
       break;
     case 0x12:
+      if (num == 601) { /* no hardware decoder free: opener() tries again */
+        no_decoder = 1;
+        break;
+      } /* fall through */
     case 0x13:
       failed = 1;
       break;
@@ -219,6 +235,29 @@ static int player_open(void) {
   return r;
 }
 
+/* Opener thread. Load blocks for up to 20 s when the decoder is not free, and the TV hands the decoder over only to an
+ * app that is in front: so wait for the window, load beside the main loop, and try again when it was not free. */
+static volatile int window_up, opened; /* opened: 1 = loaded, -1 = given up */
+static void *opener(void *arg) {
+  for (int i = 0; i < 500 && !window_up; i++) usleep(10000);
+  L("window %s, waiting 2 s before the load", window_up ? "in front" : "NOT reported in front");
+  usleep(getenv("HWV_SPEED") ? 100000 : 2000000);
+  for (int i = 1; i <= 3; i++) {
+    no_decoder = 0;
+    L("load attempt %d", i);
+    if (player_open()) return opened = 1, NULL;
+    if (!no_decoder || !api || !acb_id) break;
+    L("no decoder free, unload = %d", smp.unload(api));
+    acb_state(UNLOADED, "unloaded");
+    acb.destroy(acb_id);
+    smp.dtor(api);
+    api = NULL, acb_id = 0;
+    sleep(1);
+  }
+  opened = -1;
+  return NULL;
+}
+
 /* feeds one block; 1 = taken. A full queue is retried for up to 2 s. */
 static int feed(int video, const void *p, unsigned n, long long pts_ns) {
   static int logged;
@@ -251,6 +290,7 @@ static void *feeder(void *arg) {
   static short pcm[1600 * 2]; /* one frame's worth: 33.3 ms at 48 kHz */
   int i = 0, loop = 0, refused = 0;
   long long clock_ms = 0, last = now_ms(), audio_n = 0;
+  long long offset = 0; /* player time - clip time */
   while (!stop_feeding && !failed) {
     long long t = now_ms();
     if (!paused && ready) clock_ms += t - last;
@@ -267,13 +307,16 @@ static void *feeder(void *arg) {
       loop = 0;
       clock_ms = units[i].pts;
       audio_n = units[i].pts * 48LL / 1600;
+      /* after a flush the player's clock starts again at 0: with other timestamps the picture stands still for as long
+       * as they are ahead (20 s for a frame stamped 20 s, seen on webOS 4.10) */
+      offset = -(long long)units[i].pts;
     }
     long long pts = units[i].pts + (long long)loop * clip_ms;
     if (paused || pts > clock_ms + 1000) {
       usleep(4000);
       continue;
     }
-    if (feed(1, unit_data[i], units[i].size, pts * 1000000)) {
+    if (feed(1, unit_data[i], units[i].size, (pts + offset) * 1000000)) {
       fed_video++;
       if (ready && !acb_playing) {
         acb_playing = 1;
@@ -293,7 +336,7 @@ static void *feeder(void *arg) {
         short v = at < 4800 ? ((at / 24) & 1 ? 2500 : -2500) : 0; /* 1 kHz, quiet */
         pcm[2 * k] = pcm[2 * k + 1] = v;
       }
-      feed(0, pcm, sizeof pcm, audio_n * 100000000 / 3);
+      feed(0, pcm, sizeof pcm, audio_n * 100000000 / 3 + offset * 1000000);
       audio_n++;
     }
   }
@@ -322,7 +365,10 @@ static void ss_ping(void *d, struct wl_shell_surface *s, uint32_t serial) { wl_s
 static void ss_configure(void *d, struct wl_shell_surface *s, uint32_t e, int32_t w, int32_t h) {}
 static void ss_done(void *d, struct wl_shell_surface *s) {}
 static const struct wl_shell_surface_listener ss_listener = {ss_ping, ss_configure, ss_done};
-static void ws_state(void *d, struct wl_webos_shell_surface *s, uint32_t st) { L("window state %u", st); }
+static void ws_state(void *d, struct wl_webos_shell_surface *s, uint32_t st) {
+  L("window state %u", st);
+  if (st == WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN) window_up = 1;
+}
 static void ws_pos(void *d, struct wl_webos_shell_surface *s, int32_t x, int32_t y) {}
 static void ws_close(void *d, struct wl_webos_shell_surface *s) { L("window close"); running = 0; }
 static void ws_exposed(void *d, struct wl_webos_shell_surface *s, struct wl_array *r) {}
@@ -378,17 +424,31 @@ static void draw(int step) {
   wl_display_dispatch_pending(dpy);
 }
 #else
-static int window_open(void) { return 1; }
+static int window_open(void) { return window_up = 1; }
 static void draw(int step) { usleep(16000); }
 #endif
 
 /* the video plane and the hole move together */
-static void place(int x, int y, int w, int h, int quiet) {
+static int want[4], placed[4], win_late;
+static void place_poll(void) {
+  if (win_busy && now_ms() - win_sent > 300) win_late++, win_busy = 0;
+  if (win_busy || !memcmp(want, placed, sizeof want)) return;
   long task = 0;
-  long long t = now_ms();
+  memcpy(placed, want, sizeof want);
+  win_sent = now_ms();
+  win_task = -1; /* the answer may come before the call returns */
+  win_busy = 1;
+  int x = want[0], y = want[1], w = want[2], h = want[3];
   int r = acb.window(acb_id, x, y, w, h, x == 0 && y == 0 && w == 1920 && h == 1080, &task);
-  if (!quiet || r != 1) L("ACB display window %d,%d %dx%d = %d (%lld ms)", x, y, w, h, r, now_ms() - t);
+  win_task = task;
+  if (r != 1) win_busy = 0, L("ACB display window = %d", r);
   hx = x, hy = y, hw = w, hh = h;
+}
+static void place(int x, int y, int w, int h, int quiet) {
+  want[0] = x, want[1] = y, want[2] = w, want[3] = h;
+  if (!quiet) L("place %d,%d %dx%d (so far %d ok, %d rejected, %d late, answers took %lld ms in all)", x, y, w, h,
+                win_ok, win_bad, win_late, win_took);
+  place_poll();
 }
 
 int main(int argc, char **argv) {
@@ -397,7 +457,7 @@ int main(int argc, char **argv) {
   (void)f;
   for (int s = 0, sig[] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE, SIGALRM}; s < 6; s++) signal(sig[s], on_fatal);
   signal(SIGPIPE, SIG_IGN);
-  alarm(110);
+  alarm(170);
   double speed = getenv("HWV_SPEED") ? atof(getenv("HWV_SPEED")) : 1; /* tests: run the programme faster */
   if (getenv("APPID")) app_id = getenv("APPID");
   L("hwvideo spike, app %s, uid %d", app_id, (int)getuid());
@@ -409,14 +469,11 @@ int main(int argc, char **argv) {
   if (getenv("HWV_CLIP")) snprintf(clip, sizeof clip, "%s", getenv("HWV_CLIP"));
   if (!window_open()) return 1;
   draw(0);
-  pthread_t th;
-  int feeding = 0;
+  pthread_t th, op;
+  int feeding = 0, opening = 0;
   if (!load_clip(clip)) L("no usable clip %s", clip), failed = 1;
-  else if (!libs() || !player_open()) failed = 1;
-  else {
-    place(0, 0, 1920, 1080, 0);
-    feeding = !pthread_create(&th, NULL, feeder, NULL);
-  }
+  else if (!libs() || pthread_create(&op, NULL, opener, NULL)) failed = 1;
+  else opening = 1;
 
   /* the programme, in seconds after the player got ready */
   static const struct { int at; const char *what; } steps[] = {
@@ -432,8 +489,18 @@ int main(int argc, char **argv) {
       draw(step);
       continue;
     }
-    if (!t0 && ready) t0 = t;
-    if (!t0 && t - t_wait > 15000) L("player not ready after 15 s"), failed = 1;
+    if (opening && opened) {
+      pthread_join(op, NULL);
+      opening = 0;
+      t_wait = t;
+      if (opened < 0) failed = 1;
+      else {
+        place(0, 0, 1920, 1080, 0);
+        feeding = !pthread_create(&th, NULL, feeder, NULL);
+      }
+    }
+    if (!t0 && ready && !opening) t0 = t;
+    if (!t0 && !opening && t - t_wait > 15000) L("player not ready after 15 s"), failed = 1;
     double s = t0 ? (t - t0) / 1000.0 * speed : -1;
     while (step < 7 && t0 && s >= steps[step].at) {
       L("STEP %s", steps[step].what);
@@ -462,10 +529,13 @@ int main(int argc, char **argv) {
       t_pos = t;
       L("position %.3f s, fed %d", position_ns / 1e9, fed_video);
     }
+    if (t0) place_poll();
     draw(step);
   }
+  L("places: %d ok, %d rejected, %d late, answers took %lld ms in all", win_ok, win_bad, win_late, win_took);
 
   stop_feeding = 1;
+  if (opening) pthread_join(op, NULL);
   if (feeding) pthread_join(th, NULL);
   if (api && acb_id) {
     long long t = now_ms();

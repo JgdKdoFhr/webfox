@@ -1,5 +1,5 @@
 /* Fake libplayerAPIs + libAcbAPI for test.sh: real C++ member functions, so hwvideo.c's hand-made calls are checked
- * against the ARM ABI. MOCK=ok|noload|noready|refuse|error selects the behaviour. SPDX-License-Identifier: MPL-2.0 */
+ * against the ARM ABI. MOCK=ok|noload|noready|refuse|error|busy selects the behaviour. SPDX-License-Identifier: MPL-2.0 */
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,6 +40,8 @@ bool StarfishMediaAPIs::Load(const char *m, cb_t c) {
   int depth = 0; for (const char *p = m; *p; p++) depth += (*p == '{' || *p == '[') - (*p == '}' || *p == ']');
   if (depth) die("load message brackets");
   if (mode("noload")) return false;
+  static int tries; if (mode("busy") && !tries++) { c(0x12, 601, "Resource Allocation Error"); return false; }
+  stop_ = false;
   pthread_t t; pthread_create(&t, nullptr, run, nullptr); return true;
 }
 std::string StarfishMediaAPIs::Feed(const char *j) {
@@ -59,7 +61,7 @@ std::string StarfishMediaAPIs::Feed(const char *j) {
 }
 bool StarfishMediaAPIs::Play() { ok(); return true; }
 bool StarfishMediaAPIs::Pause() { ok(); if (!playing) die("pause while not playing"); return true; }
-bool StarfishMediaAPIs::flush() { ok(); return true; }
+bool StarfishMediaAPIs::flush() { ok(); vmax = amax = -1; /* the real clock restarts at 0 */ return true; }
 bool StarfishMediaAPIs::pushEOS() { ok(); if (!loaded) die("EOS before loaded"); return true; }
 bool StarfishMediaAPIs::Unload() {
   ok(); stop_ = true;

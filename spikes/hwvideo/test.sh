@@ -18,6 +18,7 @@ run() { # case, expected exit code, text the log must have
 pids=()
 run ok 0 'Unload = 1' & pids+=($!)
 run noload 2 'FAILED' & pids+=($!)
+run busy 0 'load attempt 2' & pids+=($!)
 run noready 2 'not ready after' & pids+=($!)
 run refuse 2 'giving up' & pids+=($!)
 run error 2 'mock error' & pids+=($!)
