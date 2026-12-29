@@ -6,6 +6,10 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+First public test version. Firefox ESR 153.9.0. Tested on one TV, an LG OLED C9 (webOS 4.10.2).
+
 ### Added
 
 - The remote's Back key works like in TV apps: it closes menus, dialogs and separate windows (About, Library,
@@ -41,6 +45,15 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
   window when a second one opens and does not bring it back by itself (#54).
 - Opening LG's keyboard with OK could leave Enter pressed for good: the page then loaded endlessly and the address bar
   could not be used until webfox was restarted. The keyboard now opens when OK is released (#48).
+
+### Known issues
+
+- Video is decoded in software: YouTube plays, 720p is usable, 1080p stutters on a 2019 C9. Sites that offer only
+  H.264 or HEVC don't play. No DRM (Netflix and similar). Hardware decoding is in the works (#47).
+- Firefox's content sandbox cannot run in the webOS app environment, so a security hole in Firefox could reach
+  webfox's data. Don't sign in to important accounts.
+- The arrow keys don't reach into frames and some web components; use the pointer there.
+- No updates by itself: install a newer version over the old one.
 
 ## [0.2.0] - 2026-12-23
 
@@ -82,5 +95,6 @@ First build for testers. Firefox ESR 153.9.0. Tested on an LG OLED C9 (webOS 4.1
 - Firefox's content sandbox cannot run in the webOS app environment.
 - Tested on one TV model so far.
 
-[Unreleased]: https://github.com/JgdKdoFhr/webfox/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/JgdKdoFhr/webfox/releases/tag/v0.2.0
+[Unreleased]: https://github.com/JgdKdoFhr/webfox/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/JgdKdoFhr/webfox/releases/tag/v0.3.0
+[0.2.0]: https://github.com/JgdKdoFhr/webfox/tree/v0.2.0

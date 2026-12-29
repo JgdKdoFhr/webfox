@@ -55,7 +55,9 @@ Updating: install a newer IPK the same way; your bookmarks and settings stay. Re
 
 ## Checklist
 
-Copy this, fill it in, and send it back.
+Copy this, fill it in, and post it as a
+[device report](https://github.com/JgdKdoFhr/webfox/issues/new?template=device-report.yml). It is public: leave out
+anything private.
 
 ```
 TV model:
@@ -80,7 +82,8 @@ webfox version (Menu > Help > About webfox, or the IPK file name):
 
 ## If something goes wrong
 
-Tell us what you did right before it happened, and what the TV showed.
+Open a [bug report](https://github.com/JgdKdoFhr/webfox/issues/new?template=bug.yml): what you did right before it
+happened, and what the TV showed.
 
 With Developer Mode (ssh) or root you can also send the log, `/tmp/webfox.log` (the previous run's log is
 `/tmp/webfox.log.1`). The TV clears both when it restarts. The log can contain addresses of pages you visited:

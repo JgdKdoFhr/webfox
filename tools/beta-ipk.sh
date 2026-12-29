@@ -52,7 +52,8 @@ got=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$A/appinfo.json" 2>/dev/null)
 [[ $got == "$want" ]] || bad "appinfo.json version $got, deps/versions.env at $short says $want"
 about=$(sed -n 's/^about=//p' "$A/firefox/distribution/distribution.ini" 2>/dev/null)
 [[ $about == *"$short)" ]] || bad "About string \"$about\" does not name $short (dirty or wrong build)"
-if hits=$(grep -rlaF "/home/$(id -un)/" "$tmp/x/data"); then bad "local home directory in: $hits"; fi
+# (not on GitHub's runners: every package built there names /home/runner, which is nobody's home)
+if [[ $(id -un) != runner ]] && hits=$(grep -rlaF "/home/$(id -un)/" "$tmp/x/data"); then bad "local home directory in: $hits"; fi
 # (split so the repository's own personal-data check does not match this line)
 winpaths='/mnt/c/''Users/|C:\\''Users\\'
 if hits=$(grep -rlaE "$winpaths" "$tmp/x/data"); then bad "Windows user path in: $hits"; fi
