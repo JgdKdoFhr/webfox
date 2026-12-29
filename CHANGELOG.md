@@ -36,7 +36,9 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 ### Fixed
 
 - Back closed webfox from anywhere, also from Help > About, which had no other way to close (#54): LG's system UI
-  kept the key for itself.
+  kept the key for itself. On webOS 4.10 it hands the key over only when the window also sets its key mask.
+- Closing a separate window (About, Library, Page Info) left webfox for the TV's home screen: the TV minimizes the main
+  window when a second one opens and does not bring it back by itself (#54).
 - Opening LG's keyboard with OK could leave Enter pressed for good: the page then loaded endlessly and the address bar
   could not be used until webfox was restarted. The keyboard now opens when OK is released (#48).
 

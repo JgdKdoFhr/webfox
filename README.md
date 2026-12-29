@@ -15,9 +15,9 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 
 > **Status: early development, tested on one TV model.** webfox 0.3.0 (based on Firefox ESR 153.9) runs on a 2019 LG
 > OLED C9 (webOS TV 4.5, firmware 4.10.x): pages render, menus and popups work, the remote's pointer (hold OK for
-> context menus), arrow keys and the on-screen keyboard work, and uBlock Origin and Privacy Badger install and run.
-> The remote's Back key is new and so far only tested on a desktop build. Expect rough edges and do not sign in to
-> important accounts: Firefox's content sandbox cannot run on webOS ([docs/FEATURES.md](docs/FEATURES.md)).
+> context menus), Back, arrow keys and the on-screen keyboard work, and uBlock Origin and Privacy Badger install and
+> run. Expect rough edges and do not sign in to important accounts: Firefox's content sandbox cannot run on webOS
+> ([docs/FEATURES.md](docs/FEATURES.md)).
 > There is no release to download yet. Reports from other TVs are welcome: [docs/TESTING.md](docs/TESTING.md). Planning
 > happens in the [milestones](../../milestones) and [issues](../../issues).
 

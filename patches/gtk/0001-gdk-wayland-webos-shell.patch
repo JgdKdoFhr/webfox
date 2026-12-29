@@ -171,16 +171,20 @@
  static void
  deliver_key_event (GdkWaylandSeat *seat,
                     uint32_t        time_,
-@@ -2315,6 +2437,8 @@
+@@ -2315,6 +2437,12 @@
  
    sym = xkb_state_key_get_one_sym (xkb_state, key);
    layout = xkb_state_key_get_layout (xkb_state, key);
 +  if (GDK_WAYLAND_DISPLAY (seat->display)->webos_shell)
-+    sym = webos_remote_keysym (key, sym);
++    {
++      sym = webos_remote_keysym (key, sym);
++      if (layout == XKB_LAYOUT_INVALID)   /* a key outside the keymap (Back) */
++        layout = 0;
++    }
    if (sym == XKB_KEY_NoSymbol)
      return;
  
-@@ -3440,6 +3564,9 @@
+@@ -3440,6 +3568,9 @@
        g_clear_object (&seat->touch_master);
        g_clear_object (&seat->touch);
      }
@@ -190,7 +194,7 @@
  
    if (seat->master_pointer)
      gdk_drag_context_set_device (seat->drop_context, seat->master_pointer);
-@@ -5406,13 +5533,16 @@
+@@ -5406,13 +5537,16 @@
                                                   seat);
      }
  
@@ -214,7 +218,7 @@
  
    init_devices (seat);
    init_pointer_data (&seat->pointer_info, display, seat->master_pointer);
-@@ -5679,6 +5809,9 @@
+@@ -5679,6 +5813,9 @@
    GdkWaylandDisplay *display_wayland;
  
    display_wayland = GDK_WAYLAND_DISPLAY (wayland_seat->display);
@@ -452,7 +456,7 @@
        wl_data_source_add_listener (source,
 --- a/gdk/wayland/gdkwindow-wayland.c
 +++ b/gdk/wayland/gdkwindow-wayland.c
-@@ -128,6 +128,15 @@
+@@ -128,6 +128,17 @@
      struct zxdg_surface_v6 *zxdg_surface_v6;
      struct zxdg_toplevel_v6 *zxdg_toplevel_v6;
      struct zxdg_popup_v6 *zxdg_popup_v6;
@@ -461,6 +465,8 @@
 +    struct wl_shell_surface *wl_shell_surface;
 +    struct wl_webos_shell_surface *webos_shell_surface;
 +    gboolean webos_popup;
++    guint32 webos_state;                                  /* toplevel: last state LSM reported, 0 = none yet */
++    guint webos_shown;                                    /* toplevel: counts up with every show */
 +    struct wl_webos_surface_group *webos_group;           /* toplevel: group owned by this window */
 +    struct wl_webos_surface_group *webos_group_client;    /* toplevel: non-owner handle of that group */
 +    struct wl_webos_surface_group *webos_group_attached;  /* popup: the handle it is attached with */
@@ -468,7 +474,7 @@
  
      struct gtk_surface1  *gtk_surface;
      struct wl_subsurface *wl_subsurface;
-@@ -962,13 +971,20 @@
+@@ -962,13 +973,20 @@
    buffer_release_callback
  };
  
@@ -491,7 +497,7 @@
      {
        if (impl->staging_cairo_surface &&
            _gdk_wayland_is_shm_surface (impl->staging_cairo_surface))
-@@ -1170,7 +1186,8 @@
+@@ -1170,7 +1188,8 @@
    GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
  
    return (impl->display_server.xdg_surface ||
@@ -501,7 +507,7 @@
  }
  
  static gboolean
-@@ -1179,7 +1196,8 @@
+@@ -1179,7 +1198,8 @@
    GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
  
    return (impl->display_server.xdg_toplevel ||
@@ -511,7 +517,7 @@
  }
  
  static gboolean
-@@ -1188,7 +1206,8 @@
+@@ -1188,7 +1208,8 @@
    GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
  
    return (impl->display_server.xdg_popup ||
@@ -521,7 +527,7 @@
  }
  
  static gboolean
-@@ -1484,6 +1503,14 @@
+@@ -1484,6 +1505,14 @@
    if (!impl->opaque_region_dirty)
      return;
  
@@ -536,7 +542,7 @@
    if (impl->opaque_region != NULL)
      wl_region = wl_region_from_cairo_region (GDK_WAYLAND_DISPLAY (gdk_window_get_display (window)),
                                               impl->opaque_region);
-@@ -1508,7 +1535,20 @@
+@@ -1508,7 +1537,20 @@
    if (!impl->input_region_dirty)
      return;
  
@@ -558,7 +564,7 @@
      wl_region = wl_region_from_cairo_region (GDK_WAYLAND_DISPLAY (gdk_window_get_display (window)),
                                               impl->input_region);
  
-@@ -1753,6 +1793,10 @@
+@@ -1753,6 +1795,10 @@
      {
        zxdg_surface_v6_ack_configure (impl->display_server.zxdg_surface_v6,
                                       serial);
@@ -569,7 +575,7 @@
        return;
      }
  
-@@ -2164,6 +2208,337 @@
+@@ -2164,6 +2210,383 @@
      }
  }
  
@@ -712,6 +718,7 @@
 +  GdkWindowState gstate = GDK_WINDOW_STATE_FOCUSED;
 +  int width, height;
 +
++  GDK_WINDOW_IMPL_WAYLAND (window->impl)->display_server.webos_state = state;
 +  switch (state)
 +    {
 +    case WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN:
@@ -766,15 +773,56 @@
 +  webos_addon_status_changed,
 +};
 +
++/* LSM shows one fullscreen window per application: a second toplevel (Firefox's About, Library, Page Info) minimizes
++ * the first, and when it closes LSM leaves the application instead of going back (webfox #54). So before the window in
++ * front is unmapped, ask for the one shown before it. */
++static void
++webos_raise_previous (GdkWindow *window)
++{
++  GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
++  GdkWindow *previous = NULL;
++  guint shown = 0;
++  GList *toplevels, *l;
++
++  if (!impl->display_server.webos_shell_surface ||
++      impl->display_server.webos_state == WL_WEBOS_SHELL_SURFACE_STATE_MINIMIZED)
++    return;
++  toplevels = gdk_screen_get_toplevel_windows (gdk_window_get_screen (window));
++  for (l = toplevels; l; l = l->next)
++    {
++      GdkWindow *w = l->data;
++      GdkWindowImplWayland *w_impl;
++
++      if (w == window || GDK_WINDOW_DESTROYED (w) || !GDK_IS_WINDOW_IMPL_WAYLAND (w->impl))
++        continue;
++      w_impl = GDK_WINDOW_IMPL_WAYLAND (w->impl);
++      if (w_impl->display_server.webos_shell_surface && w_impl->display_server.webos_shown > shown)
++        {
++          previous = w;
++          shown = w_impl->display_server.webos_shown;
++        }
++    }
++  g_list_free (toplevels);
++  if (!previous)
++    return;
++  g_debug ("webos: %p closes, back to %p", window, previous);
++  wl_webos_shell_surface_set_state (GDK_WINDOW_IMPL_WAYLAND (previous->impl)->display_server.webos_shell_surface,
++                                    WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN);
++  webos_last_owner = previous;
++}
++
 +static void
 +create_webos_toplevel_resources (GdkWindow *window)
 +{
++  static guint shown_counter;
 +  GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
 +  GdkWaylandDisplay *display_wayland = GDK_WAYLAND_DISPLAY (gdk_window_get_display (window));
 +  const char *app_id = g_getenv ("APPID");   /* set by webOS's application manager */
 +
 +  if (app_id == NULL)
 +    app_id = g_get_prgname ();
++  impl->display_server.webos_state = 0;
++  impl->display_server.webos_shown = ++shown_counter;
 +
 +  impl->display_server.wl_shell_surface =
 +    wl_shell_get_shell_surface (display_wayland->wl_shell, impl->display_server.wl_surface);
@@ -790,10 +838,14 @@
 +    wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface, "appId", app_id);
 +  wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface, "displayAffinity", "0");
 +  /* the application handles the remote's Back key (webfox #48/#54). Without this, LG's system UI keeps Back and
-+   * closes the app (KeyFilters/systemUi.js reads this property of the active surface, or of its group's root);
++   * may close the app (KeyFilters/systemUi.js reads this property of the active surface, or of its group's root);
 +   * popups follow their group root, so every toplevel claims it */
 +  wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface,
 +                                       "_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
++  /* ... and on webOS 4.10 the property alone is not enough: Back comes only with the key mask (spikes/back-test).
++   * The default mask has every key but Home, Back and Exit */
++  wl_webos_shell_surface_set_key_mask (impl->display_server.webos_shell_surface,
++                                       WL_WEBOS_SHELL_SURFACE_WEBOS_KEY_DEFAULT | WL_WEBOS_SHELL_SURFACE_WEBOS_KEY_BACK);
 +  wl_webos_shell_surface_set_state (impl->display_server.webos_shell_surface,
 +                                    WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN);
 +
@@ -907,7 +959,7 @@
  static void
  gdk_wayland_window_create_xdg_toplevel (GdkWindow *window)
  {
-@@ -2190,6 +2565,9 @@
+@@ -2190,6 +2613,9 @@
        break;
      case GDK_WAYLAND_SHELL_VARIANT_ZXDG_SHELL_V6:
        create_zxdg_toplevel_v6_resources (window);
@@ -917,7 +969,7 @@
        break;
      }
  
-@@ -2228,6 +2606,16 @@
+@@ -2228,6 +2654,16 @@
      _gdk_wayland_screen_add_orphan_dialog (window);
  
    wl_surface_commit (impl->display_server.wl_surface);
@@ -934,7 +986,7 @@
  }
  
  static void
-@@ -3037,6 +3425,15 @@
+@@ -3037,6 +3473,15 @@
        g_warning ("Can't map popup, already mapped");
        return;
      }
@@ -950,7 +1002,7 @@
    if ((display->current_popups &&
         g_list_last (display->current_popups)->data != parent) ||
        (!display->current_popups &&
-@@ -3175,6 +3572,11 @@
+@@ -3175,6 +3620,11 @@
    /* Ideally, popup would be temp windows with a parent and grab */
    if (GDK_WINDOW_TYPE (window) == GDK_WINDOW_TEMP)
      {
@@ -962,7 +1014,7 @@
        /* If a temp window has a parent and a grab, we can use a popup */
        if (impl->transient_for)
          {
-@@ -3205,6 +3607,9 @@
+@@ -3205,6 +3655,9 @@
  should_map_as_subsurface (GdkWindow *window)
  {
    GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
@@ -972,12 +1024,13 @@
  
    if (GDK_WINDOW_TYPE (window) == GDK_WINDOW_SUBSURFACE)
      return TRUE;
-@@ -3514,6 +3919,69 @@
+@@ -3514,6 +3967,70 @@
                window->y = 0;
              }
          }
 +      if (impl->display_server.wl_shell_surface)
 +        {
++          webos_raise_previous (window);
 +          if (is_external_surface (window))
 +            {
 +              /* unmap before leaving the group: a detached surface is a standalone window */
@@ -1042,7 +1095,7 @@
        if (impl->display_server.zxdg_surface_v6)
          {
            zxdg_surface_v6_destroy (impl->display_server.zxdg_surface_v6);
-@@ -3554,8 +4022,17 @@
+@@ -3554,8 +4071,17 @@
            impl->display_server.server_decoration = NULL;
          }
  
@@ -1062,7 +1115,7 @@
        g_clear_pointer (&impl->surface_callback, wl_callback_destroy);
  
        g_slist_free (impl->display_server.outputs);
-@@ -3678,6 +4155,16 @@
+@@ -3678,6 +4204,16 @@
            window->x = x;
            window->y = y;
            impl->position_method = POSITION_METHOD_MOVE_RESIZE;
@@ -1079,7 +1132,7 @@
  
            if (impl->display_server.wl_subsurface &&
  	      (x + window->abs_x != impl->subsurface_x ||
-@@ -3913,6 +4400,10 @@
+@@ -3913,6 +4449,10 @@
    g_return_if_fail (!foreign_destroy);
  
    gdk_wayland_window_hide_surface (window);

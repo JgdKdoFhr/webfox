@@ -15,6 +15,7 @@ requires. This adds a third GDK shell variant, GDK_WAYLAND_SHELL_VARIANT_WEBOS:
   * external surfaces: an application (webfox) can take over a toplevel's wl_surface and render to it directly
   * keymaps (startup time): the default keymap is compiled once per process and shared by all seats, and a
     compositor keymap identical to one that already failed is not parsed again
+  * toplevels: closing the one in front brings back the one before it (LSM would leave the application)
   * remote keys: toplevels claim the Back key from LG's system UI, and Back (an LG keycode) arrives as XF86Back
 
 usage: make-patch.py <pristine gtk-3.24.x dir> <webos-shell.xml> <output.patch>
@@ -174,6 +175,8 @@ edit(W, "    struct zxdg_popup_v6 *zxdg_popup_v6;\n",
      "    struct wl_shell_surface *wl_shell_surface;\n"
      "    struct wl_webos_shell_surface *webos_shell_surface;\n"
      "    gboolean webos_popup;\n"
+     "    guint32 webos_state;                                  /* toplevel: last state LSM reported, 0 = none yet */\n"
+     "    guint webos_shown;                                    /* toplevel: counts up with every show */\n"
      "    struct wl_webos_surface_group *webos_group;           /* toplevel: group owned by this window */\n"
      "    struct wl_webos_surface_group *webos_group_client;    /* toplevel: non-owner handle of that group */\n"
      "    struct wl_webos_surface_group *webos_group_attached;  /* popup: the handle it is attached with */\n"
@@ -332,6 +335,7 @@ webos_state_changed (void *data, struct wl_webos_shell_surface *s, uint32_t stat
   GdkWindowState gstate = GDK_WINDOW_STATE_FOCUSED;
   int width, height;
 
+  GDK_WINDOW_IMPL_WAYLAND (window->impl)->display_server.webos_state = state;
   switch (state)
     {
     case WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN:
@@ -386,15 +390,56 @@ static const struct wl_webos_shell_surface_listener webos_shell_surface_listener
   webos_addon_status_changed,
 };
 
+/* LSM shows one fullscreen window per application: a second toplevel (Firefox's About, Library, Page Info) minimizes
+ * the first, and when it closes LSM leaves the application instead of going back (webfox #54). So before the window in
+ * front is unmapped, ask for the one shown before it. */
+static void
+webos_raise_previous (GdkWindow *window)
+{
+  GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
+  GdkWindow *previous = NULL;
+  guint shown = 0;
+  GList *toplevels, *l;
+
+  if (!impl->display_server.webos_shell_surface ||
+      impl->display_server.webos_state == WL_WEBOS_SHELL_SURFACE_STATE_MINIMIZED)
+    return;
+  toplevels = gdk_screen_get_toplevel_windows (gdk_window_get_screen (window));
+  for (l = toplevels; l; l = l->next)
+    {
+      GdkWindow *w = l->data;
+      GdkWindowImplWayland *w_impl;
+
+      if (w == window || GDK_WINDOW_DESTROYED (w) || !GDK_IS_WINDOW_IMPL_WAYLAND (w->impl))
+        continue;
+      w_impl = GDK_WINDOW_IMPL_WAYLAND (w->impl);
+      if (w_impl->display_server.webos_shell_surface && w_impl->display_server.webos_shown > shown)
+        {
+          previous = w;
+          shown = w_impl->display_server.webos_shown;
+        }
+    }
+  g_list_free (toplevels);
+  if (!previous)
+    return;
+  g_debug ("webos: %p closes, back to %p", window, previous);
+  wl_webos_shell_surface_set_state (GDK_WINDOW_IMPL_WAYLAND (previous->impl)->display_server.webos_shell_surface,
+                                    WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN);
+  webos_last_owner = previous;
+}
+
 static void
 create_webos_toplevel_resources (GdkWindow *window)
 {
+  static guint shown_counter;
   GdkWindowImplWayland *impl = GDK_WINDOW_IMPL_WAYLAND (window->impl);
   GdkWaylandDisplay *display_wayland = GDK_WAYLAND_DISPLAY (gdk_window_get_display (window));
   const char *app_id = g_getenv ("APPID");   /* set by webOS's application manager */
 
   if (app_id == NULL)
     app_id = g_get_prgname ();
+  impl->display_server.webos_state = 0;
+  impl->display_server.webos_shown = ++shown_counter;
 
   impl->display_server.wl_shell_surface =
     wl_shell_get_shell_surface (display_wayland->wl_shell, impl->display_server.wl_surface);
@@ -410,10 +455,14 @@ create_webos_toplevel_resources (GdkWindow *window)
     wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface, "appId", app_id);
   wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface, "displayAffinity", "0");
   /* the application handles the remote's Back key (webfox #48/#54). Without this, LG's system UI keeps Back and
-   * closes the app (KeyFilters/systemUi.js reads this property of the active surface, or of its group's root);
+   * may close the app (KeyFilters/systemUi.js reads this property of the active surface, or of its group's root);
    * popups follow their group root, so every toplevel claims it */
   wl_webos_shell_surface_set_property (impl->display_server.webos_shell_surface,
                                        "_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
+  /* ... and on webOS 4.10 the property alone is not enough: Back comes only with the key mask (spikes/back-test).
+   * The default mask has every key but Home, Back and Exit */
+  wl_webos_shell_surface_set_key_mask (impl->display_server.webos_shell_surface,
+                                       WL_WEBOS_SHELL_SURFACE_WEBOS_KEY_DEFAULT | WL_WEBOS_SHELL_SURFACE_WEBOS_KEY_BACK);
   wl_webos_shell_surface_set_state (impl->display_server.webos_shell_surface,
                                     WL_WEBOS_SHELL_SURFACE_STATE_FULLSCREEN);
 
@@ -565,6 +614,7 @@ open(p, "w").write(s)
 edit(W, "      if (impl->display_server.zxdg_surface_v6)\n        {\n          zxdg_surface_v6_destroy",
      "      if (impl->display_server.wl_shell_surface)\n"
      "        {\n"
+     "          webos_raise_previous (window);\n"
      "          if (is_external_surface (window))\n"
      "            {\n"
      "              /* unmap before leaving the group: a detached surface is a standalone window */\n"
@@ -998,7 +1048,11 @@ edit(D, "  sym = xkb_state_key_get_one_sym (xkb_state, key);\n"
      "  sym = xkb_state_key_get_one_sym (xkb_state, key);\n"
      "  layout = xkb_state_key_get_layout (xkb_state, key);\n"
      "  if (GDK_WAYLAND_DISPLAY (seat->display)->webos_shell)\n"
-     "    sym = webos_remote_keysym (key, sym);\n"
+     "    {\n"
+     "      sym = webos_remote_keysym (key, sym);\n"
+     "      if (layout == XKB_LAYOUT_INVALID)   /* a key outside the keymap (Back) */\n"
+     "        layout = 0;\n"
+     "    }\n"
      "  if (sym == XKB_KEY_NoSymbol)\n    return;\n")
 
 # ---------------------------------------------------------------- diff
