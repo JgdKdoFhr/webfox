@@ -23,11 +23,15 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Everything installs project-loca
 
 ## How changes are made
 
-1. For anything bigger than a small fix, open an issue or discussion first, so we can agree on the approach.
+Every change goes through a pull request, the maintainer's own included; nobody pushes to `main` directly. That way
+everyone can see what changed and why.
+
+1. Open an issue first, or pick an existing one: what should change, and why. For bigger changes, wait until we agree
+   on the approach.
 2. Fork, create a branch, make your change.
 3. Test it: `tests/run.py` for the desktop build, `tools/remote-test.py` for changes to the remote's keys; on a TV if
    your change affects the webOS build (say which model).
-4. Open a pull request and fill in the template. CI must be green.
+4. Open a pull request, link the issue ("Fixes #123") and fill in the template. CI must be green.
 5. Pull requests are squash-merged: the PR title becomes the commit title, so make it descriptive.
 
 ### Patches to upstream projects

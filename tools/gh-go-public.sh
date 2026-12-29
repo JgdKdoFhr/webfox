@@ -61,14 +61,14 @@ echo "== workflows from forks need the owner's approval (#32)"
 run gh api -X PUT "repos/$REPO/actions/permissions/fork-pr-contributor-approval" --silent \
   -f approval_policy=all_external_contributors
 echo "== ruleset for main (#32): no deletion, no force push, changes by pull request with green lint + secrets checks;"
-echo "   the owner (admin role) may still push directly"
+echo "   the owner (admin role) can bypass this only inside a pull request"
 if gh api "repos/$REPO/rulesets" --jq '.[].name' | grep -qx main; then
   echo "   ruleset 'main' exists already"
 else
   run gh api -X POST "repos/$REPO/rulesets" --silent --input - <<'EOF'
 {"name": "main", "target": "branch", "enforcement": "active",
  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
- "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+ "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}],
  "rules": [
    {"type": "deletion"},
    {"type": "non_fast_forward"},
