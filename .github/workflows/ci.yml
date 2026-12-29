@@ -25,7 +25,8 @@ jobs:
           python3 -m json.tool renovate.json >/dev/null
       - name: no personal data
         # private IPs, MAC addresses, private keys, home directories, email addresses other than GitHub noreply
-        # (HiDPI image names such as about-logo@2x.png are not addresses)
+        # (HiDPI image names such as about-logo@2x.png are not addresses; licenses/texts/ are unchanged upstream
+        # license texts with their authors' addresses)
         run: |
           fail=0
           check() { if git grep -nIE "$2" -- ':!.github/workflows/ci.yml'; then echo "::error::$1"; fail=1; fi; }
@@ -33,13 +34,22 @@ jobs:
           check "MAC address"         '\b([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b'
           check "private key"         'BEGIN [A-Z ]*PRIVATE KEY|DEVICE_PASSPHRASE='
           check "home directory path" '/home/[a-z0-9_-]+/|/mnt/c/Users/|C:\\Users\\'
-          if git grep -nIhoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' -- ':!.github/workflows/ci.yml' \
+          # binary files too (-a): compiled files embed the path they were built in
+          if git grep -laE '/home/[a-z0-9_-]+/|/mnt/c/Users/|C:\\Users\\|BEGIN [A-Z ]*PRIVATE KEY' -- ':!.github/workflows/ci.yml'; then
+            echo "::error::home directory path or private key in the files above"; fail=1
+          fi
+          if git ls-files | grep -E '(^|/)__pycache__/|\.(pyc|o|so|ipk)$'; then
+            echo "::error::build products do not belong in the repository"; fail=1
+          fi
+          if git grep -nIhoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' -- ':!.github/workflows/ci.yml' ':!licenses/texts/' \
                | grep -vE '@users\.noreply\.github\.com$|@example\.(org|com)$|@[0-9]x\.(png|svg)$'; then
             echo "::error::email address (only GitHub noreply addresses allowed)"; fail=1
           fi
           exit $fail
       - name: switched-off features are documented (docs/FEATURES.md)
         run: tools/check-features-doc.sh
+      - name: third-party licenses are complete (licenses/)
+        run: python3 tools/third-party.py check
 
   secrets:
     runs-on: ubuntu-latest

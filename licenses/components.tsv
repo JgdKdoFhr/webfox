@@ -1,0 +1,33 @@
+# Third-party software in the webfox package, besides Firefox itself. Read by tools/third-party.py; tab-separated.
+# version: "=" takes it from deps/versions.env (deps/sources.sh, built by webfox); otherwise the version in the webOS
+#          toolchain (WEBOS_SDK_TAG), checked at packaging time against "check"
+# check:   pkg-config module=version, or file:<library file name>, in build/webos-sysroot
+# files:   bundled libraries (SONAMEs), comma-separated; "-" for code compiled into other libraries
+# texts:   files in licenses/texts/
+# name	version	license	check	files	texts	source
+wayland	=	MIT	-	libwayland-client.so.0,libwayland-cursor.so.0	wayland.txt	=
+wayland-protocols	=	MIT	-	-	wayland-protocols.txt	=
+pixman	=	MIT	-	libpixman-1.so.0	pixman.txt	=
+fribidi	=	LGPL-2.1-or-later	-	libfribidi.so.0	fribidi.txt	=
+harfbuzz	=	MIT-Modern-Variant (Old MIT)	-	libharfbuzz.so.0	harfbuzz.txt	=
+cairo	=	LGPL-2.1-only OR MPL-1.1	-	libcairo.so.2,libcairo-gobject.so.2	cairo.txt,cairo-lgpl-2.1.txt,cairo-mpl-1.1.txt	=
+pango	=	LGPL-2.0-or-later	-	libpango-1.0.so.0,libpangocairo-1.0.so.0,libpangoft2-1.0.so.0	pango.txt	=
+gdk-pixbuf	=	LGPL-2.1-or-later	-	libgdk_pixbuf-2.0.so.0	gdk-pixbuf.txt	=
+at-spi2-core	=	LGPL-2.1-or-later	-	libatk-1.0.so.0	at-spi2-core.txt	=
+libepoxy	=	MIT	-	libepoxy.so.0	libepoxy.txt	=
+gtk	=	LGPL-2.0-or-later	-	libgtk-3.so.0,libgdk-3.so.0	gtk.txt	=
+glib	2.90.1	LGPL-2.1-or-later	glib-2.0=2.90.1	libglib-2.0.so.0,libgobject-2.0.so.0,libgio-2.0.so.0,libgmodule-2.0.so.0	glib.txt	https://download.gnome.org/sources/glib/2.90/glib-2.90.1.tar.xz
+alsa-lib	1.2.16.1	LGPL-2.1-or-later	alsa=1.2.16.1	libasound.so.2	alsa-lib.txt	https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.16.1.tar.bz2
+libstdc++ (GCC)	16.2.0	GPL-3.0-or-later WITH GCC-exception-3.1	file:libstdc++.so.6.0.36	libstdc++.so.6	gcc-gpl-3.0.txt,gcc-runtime-exception.txt	https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz
+fontconfig	2.17.1	HPND and similar (fontconfig license)	fontconfig=2.17.1	libfontconfig.so.1	fontconfig.txt	https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.17.1/fontconfig-2.17.1.tar.xz
+freetype	2.14.3	FTL (chosen; also GPL-2.0-or-later)	freetype2=26.6.20	libfreetype.so.6	freetype.txt,freetype-ftl.txt	https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz
+libjpeg-turbo	3.2.0	IJG AND BSD-3-Clause AND Zlib	libjpeg=3.2.0	libjpeg.so.8	libjpeg-turbo.txt,libjpeg-turbo-ijg.txt	https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz
+libpng	1.6.59	libpng-2.0	libpng16=1.6.59	libpng16.so.16	libpng.txt	https://downloads.sourceforge.net/project/libpng/libpng16/1.6.59/libpng-1.6.59.tar.xz
+expat	2.11.0	MIT	expat=2.11.0	libexpat.so.1	expat.txt	https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz
+bzip2	1.0.8	bzip2-1.0.6	file:libbz2.so.1.0.8	libbz2.so.1	bzip2.txt	https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+libffi	3.8.0	MIT	libffi=3.8.0	libffi.so.8	libffi.txt	https://github.com/libffi/libffi/releases/download/v3.8.0/libffi-3.8.0.tar.gz
+libxkbcommon	1.9.2	MIT and similar	xkbcommon=1.9.2	libxkbcommon.so.0	libxkbcommon.txt	https://github.com/xkbcommon/libxkbcommon/archive/refs/tags/xkbcommon-1.9.2.tar.gz
+zlib	1.4	Zlib	zlib=1.4	libz.so.1	zlib.txt	https://www.zlib.net/fossils/zlib-1.4.tar.gz
+pcre2	10.49	BSD-3-Clause WITH PCRE2-exception	libpcre2-8=10.49	libpcre2-8.so.0	pcre2.txt	https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2
+LG webOS window protocols	webOS OSE	Apache-2.0	-	-	lg-protocols-apache-2.0.txt	repo:patches/gtk
+LG text input protocol	webOS OSE	MIT-style (Intel, LG)	-	-	lg-text-protocol.txt	repo:webos/im-module/text.xml

@@ -1,6 +1,6 @@
 # Security policy
 
-webfox is in early development: there are no public releases yet (a private beta runs with a few testers), and the
+webfox is in early development: there are no public releases yet, and the
 security model (sandboxing, update mechanism) is not finished. Reports are still very welcome.
 
 ## Reporting a vulnerability

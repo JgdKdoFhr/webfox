@@ -116,7 +116,7 @@ release workflow (GitHub offers attestations for private repositories only on En
 The switch from a private to a public repository, in this order (#55). `tools/gh-go-public.sh` does the API steps;
 without `--apply` it only shows them.
 
-**Before** (owner decision: after a TV check of the current build and the first tester reports):
+**Before** (owner decision: without waiting for tester reports; a TV check of the current build if possible):
 
 1. Take what testers or the release need from CI first: `tools/beta-ipk.sh` for the IPK, the `release` workflow for a
    tag. Step 3 deletes the runs together with their artifacts.

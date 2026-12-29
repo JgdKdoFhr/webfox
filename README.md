@@ -13,12 +13,13 @@
 A real Gecko browser (the engine of Firefox) for LG webOS TVs — with WebExtensions like uBlock Origin and
 Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 
-> **Status: early development, private beta.** webfox (based on Firefox ESR 153.9) runs on a 2019 LG OLED C9
-> (webOS TV 4.5, firmware 4.10.x): pages render, menus and popups work, the remote's pointer (hold OK for context
-> menus) and the on-screen keyboard work, and uBlock Origin and Privacy Badger install and run. A few testers try
-> 0.2.0 on other TVs ([docs/TESTING.md](docs/TESTING.md)); 0.3.0, next for them, adds Back and the arrow keys for the
-> remote. There is no public release yet. Planning happens in the [milestones](../../milestones) and
-> [issues](../../issues).
+> **Status: early development, tested on one TV model.** webfox 0.3.0 (based on Firefox ESR 153.9) runs on a 2019 LG
+> OLED C9 (webOS TV 4.5, firmware 4.10.x): pages render, menus and popups work, the remote's pointer (hold OK for
+> context menus), arrow keys and the on-screen keyboard work, and uBlock Origin and Privacy Badger install and run.
+> The remote's Back key is new and so far only tested on a desktop build. Expect rough edges and do not sign in to
+> important accounts: Firefox's content sandbox cannot run on webOS ([docs/FEATURES.md](docs/FEATURES.md)).
+> There is no release to download yet. Reports from other TVs are welcome: [docs/TESTING.md](docs/TESTING.md). Planning
+> happens in the [milestones](../../milestones) and [issues](../../issues).
 
 ![webfox on an LG OLED C9: the uBlock Origin page on addons.mozilla.org, with uBlock Origin and Privacy Badger installed](docs/images/webfox-tv.png)
 
@@ -99,7 +100,7 @@ tools/tv.sh launch io.github.jgdkdofhr.webfox
 
 ## Community
 
-- Testing on your TV: [docs/TESTING.md](docs/TESTING.md) (private beta for now)
+- Testing on your TV: [docs/TESTING.md](docs/TESTING.md)
 - Changes per version: [CHANGELOG.md](CHANGELOG.md)
 - Questions and help: [Discussions](../../discussions), see [SUPPORT.md](SUPPORT.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md)
@@ -114,4 +115,6 @@ tools/tv.sh launch io.github.jgdkdofhr.webfox
   kept); `webos-surface-group.xml` is modified (request order of the TV's compositor), as noted in its header
 - `patches/firefox/`: changes to Firefox, MPL-2.0; the webfox branding images in them come from `branding/`
 - `branding/` (logo, icons, splash): [CC0](branding/LICENSE); name and logo use: [TRADEMARKS.md](TRADEMARKS.md)
-- Firefox, GTK and all other upstream sources are downloaded at build time and keep their own licenses
+- Firefox, GTK and all other upstream sources are downloaded at build time and keep their own licenses. What the
+  package contains, with licenses and source links: [licenses/components.tsv](licenses/components.tsv); every package
+  carries this list and the license texts in its folder `licenses/`

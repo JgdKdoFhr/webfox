@@ -19,6 +19,7 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 ### Changed
 
+- The package contains the licenses and source links of all bundled software (folder `licenses/`).
 - LG's keyboard opens when you click a text field or press OK on it, no longer when a page or the arrow keys move the
   focus to a field, for example a search box that a page focuses when it loads, or the address bar at the start
   (Firefox patch 0016, #48).

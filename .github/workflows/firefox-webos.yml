@@ -18,6 +18,8 @@ on:
       - tools/build-webos-deps.sh
       - tools/firefox-source.sh
       - tools/package-webos.sh
+      - tools/third-party.py
+      - licenses/**
       - tools/bundle-libs.py
       - tools/bootstrap-mozbuild.sh
       - tools/setup.sh

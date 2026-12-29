@@ -303,6 +303,9 @@ cp "$FXW_ROOT/webos/gtk-theme/settings.ini" "$A/etc/gtk-3.0/settings.ini"
 ! ls "$A/share/glib-2.0/schemas" | grep -q "org.gnome.desktop.interface" \
   || { echo "org.gnome.desktop.interface schema shipped: GDK would ignore the webfox GTK theme"; exit 1; }
 
+echo "== third-party notices"
+python3 "$FXW_ROOT/tools/third-party.py" write "$A" "$COMMIT"
+
 # brand assets (branding/): launcher icons 80x80 / 130x130, splash 1920x1080
 cp "$FXW_ROOT/branding/icon.png" "$FXW_ROOT/branding/largeIcon.png" "$FXW_ROOT/branding/splashBackground.png" "$A/"
 cat > "$A/appinfo.json" <<EOF
