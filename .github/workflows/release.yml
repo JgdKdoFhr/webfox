@@ -50,6 +50,7 @@ jobs:
         run: |
           prerelease=""
           case "$VER" in 0.*) prerelease="--prerelease" ;; esac   # everything before 1.0.0 is a pre-release
+          # --generate-notes: GitHub adds the pull requests merged since the last release below the changelog text
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft $prerelease \
-            --title "webfox $VER" --notes-file "$RUNNER_TEMP/notes.md" \
+            --title "webfox $VER" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes \
             "$RUNNER_TEMP"/release/*.ipk "$RUNNER_TEMP"/release/*.ipk.sha256

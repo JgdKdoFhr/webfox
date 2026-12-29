@@ -111,7 +111,8 @@ separate from the Firefox ESR version it is built on.
 3. Tag that commit and push the tag: `git tag -a v0.2.0 <commit> -m "webfox 0.2.0" && git push origin v0.2.0`.
    The `release` workflow checks that the tag matches `WEBFOX_VERSION` and the changelog, takes the IPK CI built for
    that commit (no new build; it runs `tools/beta-ipk.sh`, so the same checks apply) and creates a **draft** release
-   with the IPK, its SHA-256 and the changelog section. Versions before 1.0.0 are marked as pre-releases.
+   with the IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests merged since the last
+   release (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
 4. Review the draft and publish it by hand. While the repository is private, only collaborators see releases;
    testers get the IPK directly.
 
