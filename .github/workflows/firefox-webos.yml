@@ -1,10 +1,10 @@
 name: firefox-webos
 # Full Firefox build for the TV + IPK, on the maintainer's self-hosted runner (label webfox-build: 32 cores; GitHub's
-# hosted runners are too small for Firefox). The runner keeps its workspace between runs, so builds are incremental.
+# hosted runners have 4). The runner keeps its workspace between runs, so builds are incremental.
 #
 # SECURITY: a self-hosted runner executes whatever the workflow says. This workflow therefore NEVER runs for pull
 # requests (a PR could change the workflow itself) - only for manual starts by the maintainer -
-# and only while the repository is private. Once it is public, firefox-webos-hosted.yml builds on GitHub's runners,
+# and only in a private repository. Since webfox is public, firefox-webos-hosted.yml builds on GitHub's runners,
 # and the runner must be removed from the repository before the switch (#29).
 on:
   workflow_dispatch:
