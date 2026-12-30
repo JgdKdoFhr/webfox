@@ -82,7 +82,7 @@ A full build starts only for a release tag, or by hand to test on a TV:
 `gh workflow run firefox-webos-hosted.yml --ref develop` (about 1 h 15 min).
 
 **Caches:** CI may reuse finished parts for pull requests and test builds (the GTK libraries, keyed by everything they
-are built from). Builds for release tags compile everything from scratch, so that nothing stale ends up in a
+are built from; compiled Firefox objects through sccache). Builds for release tags compile everything from scratch, so that nothing stale ends up in a
 published package. Keep it that way when adding a cache.
 
 ### Testing on the TV
