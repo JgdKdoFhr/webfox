@@ -60,26 +60,29 @@ EOF
 echo "== workflows from forks need the owner's approval (#32)"
 run gh api -X PUT "repos/$REPO/actions/permissions/fork-pr-contributor-approval" --silent \
   -f approval_policy=all_external_contributors
-echo "== ruleset for main (#32): no deletion, no force push, changes by pull request with green lint + secrets checks;"
-echo "   the owner (admin role) can bypass this only inside a pull request"
-if gh api "repos/$REPO/rulesets" --jq '.[].name' | grep -qx main; then
-  echo "   ruleset 'main' exists already"
-else
-  run gh api -X POST "repos/$REPO/rulesets" --silent --input - <<'EOF'
-{"name": "main", "target": "branch", "enforcement": "active",
- "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+echo "== rulesets for main (releases, merge commits) and develop (squash): no deletion, no force push, changes by pull"
+echo "   request with green lint + secrets checks; the owner (admin role) can bypass this only inside a pull request"
+for rule in main:merge develop:squash; do
+  branch=${rule%:*} method=${rule#*:}
+  if gh api "repos/$REPO/rulesets" --jq '.[].name' | grep -qx "$branch"; then
+    echo "   ruleset '$branch' exists already"
+    continue
+  fi
+  run gh api -X POST "repos/$REPO/rulesets" --silent --input - <<EOF
+{"name": "$branch", "target": "branch", "enforcement": "active",
+ "conditions": {"ref_name": {"include": ["refs/heads/$branch"], "exclude": []}},
  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}],
  "rules": [
    {"type": "deletion"},
    {"type": "non_fast_forward"},
-   {"type": "pull_request", "parameters": {"required_approving_review_count": 0, "dismiss_stale_reviews_on_push": false,
-     "require_code_owner_review": false, "require_last_push_approval": false,
+   {"type": "pull_request", "parameters": {"allowed_merge_methods": ["$method"], "required_approving_review_count": 0,
+     "dismiss_stale_reviews_on_push": false, "require_code_owner_review": false, "require_last_push_approval": false,
      "required_review_thread_resolution": false}},
    {"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": false,
      "required_status_checks": [{"context": "lint"}, {"context": "secrets"}]}}
  ]}
 EOF
-fi
+done
 echo "== first build on GitHub's runners (#29: record duration and disk use there)"
 run gh workflow run firefox-webos-hosted.yml -R "$REPO"
 $apply || echo "(dry run: nothing changed; add --apply)"
