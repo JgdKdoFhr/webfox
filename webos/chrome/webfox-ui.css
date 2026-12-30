@@ -15,6 +15,10 @@
   :root {
     --focus-outline-width: 3px !important;
   }
+  /* TV mode (WebfoxTvMode.sys.mjs, #49): no toolbar and tabs above YouTube's TV interface */
+  :root[webfox-tv-page] #navigator-toolbox {
+    display: none !important;
+  }
 }
 
 /* Web pages: a focus frame that is visible from the couch when the remote's arrow keys move the focus (#48,

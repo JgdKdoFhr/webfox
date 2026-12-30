@@ -82,6 +82,8 @@ TV's settings. Besides the page itself, only the three Remote Settings servers a
   only suggests from your history, bookmarks, open tabs and earlier searches.
 - **Location:** only when a website asks and you allow it. webfox has no Google location key, so location lookups over
   the network do not work.
+- **YouTube for TV:** on YouTube's TV interface, webfox identifies itself as an LG TV (webOS TV 22) instead of Firefox,
+  because YouTube only shows it to TVs. Other pages and sites are not affected. Switch it off in the menu.
 - **Help links** in menus open support.mozilla.org when you select them.
 - **Installing extensions** from addons.mozilla.org works like in Firefox.
 - **DNS:** webfox uses the TV's DNS; DNS over HTTPS is off unless you switch it on.

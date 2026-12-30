@@ -15,8 +15,9 @@
 //   4. a tab without history that was opened from another tab (a link opening a new tab): close it, back to that tab
 //   5. otherwise "Press Back again to exit webfox"; a second Back within EXIT_HINT_MS quits (session restore keeps
 //      the tabs)
-// Pages do not see Back yet (YouTube's TV interface expects it, #49). In the toolbar or the tabs, Back returns to the
-// page.
+// Pages do not see Back, except in TV mode (WebfoxTvMode.sys.mjs, #49): there the page gets it first. If the page does
+// nothing with it, Back goes to the last page before the TV interface, or back to the tab it was opened from, or shows
+// the toolbar with "Press Back again to exit webfox". In the toolbar or the tabs, Back returns to the page.
 //
 // Arrow keys (#48): on web pages WebfoxSpatialNavChild.sys.mjs (registered here) moves between links and fields; Up
 // at the top of a page comes here (WebfoxSpatialNavParent.sys.mjs) and goes to the toolbar. Here:
@@ -34,6 +35,7 @@ const NAV_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "En
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   PanelMultiView: "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
+  WebfoxTvMode: "resource://webfox/WebfoxTvMode.sys.mjs",
 });
 
 function log(msg) {
@@ -47,6 +49,9 @@ export const WebfoxRemote = {
   // the toolbar stop that had the focus last, per window
   _lastStop: new WeakMap(),
   _exitUntil: 0,
+  // the exit hint came from a TV page: the focus is in the toolbar, and a second Back still quits
+  _tvExit: false,
+  _tvBackPending: false,
   // last action, for tools/remote-test.py
   lastAction: null,
 
@@ -177,6 +182,13 @@ export const WebfoxRemote = {
       }
     }
 
+    const tv = lazy.WebfoxTvMode.selectedIsTv(win);
+    if (tv && this._tvExit && Date.now() < this._exitUntil) {
+      this._exitUntil = 0;
+      this.quit();
+      return "quit";
+    }
+
     const doc = win.document;
     if (doc.fullscreenElement) {
       doc.exitFullscreen();
@@ -201,14 +213,55 @@ export const WebfoxRemote = {
     }
     if (this.zone(win).kind) {
       browser.focus();
+      if (tv) {
+        lazy.WebfoxTvMode.hideToolbar(win);
+      }
       return "back to page";
     }
 
+    if (tv) {
+      this.tvBack(win, browser);
+      return "to the TV page";
+    }
     if (gBrowser.canGoBack) {
       gBrowser.goBack();
       return "history back";
     }
+    return this.leave(win);
+  },
 
+  // TV mode: the page first; webfox's own Back only if nothing changed there
+  async tvBack(win, browser) {
+    if (this._tvBackPending) {
+      return; // still waiting for the page
+    }
+    this._tvBackPending = true;
+    let used = false;
+    try {
+      used = await browser.browsingContext.currentWindowGlobal
+        .getActor("WebfoxSpatialNav")
+        .sendQuery("WebfoxSpatialNav:TvBack");
+    } catch (e) {
+      log(`Back to the TV page: ${e}`); // page gone or still loading
+    } finally {
+      this._tvBackPending = false;
+    }
+    if (used || win.closed || browser !== win.gBrowser.selectedBrowser || !lazy.WebfoxTvMode.selectedIsTv(win)) {
+      return;
+    }
+    const index = lazy.WebfoxTvMode.lastOtherPage(browser);
+    if (index >= 0) {
+      browser.gotoIndex(index);
+      this.lastAction = "leave TV page";
+    } else {
+      this.lastAction = this.leave(win, true);
+    }
+    log(`Back, not used by the TV page: ${this.lastAction}`);
+  },
+
+  // Back where there is nothing left to go back to in the tab
+  leave(win, tv = false) {
+    const gBrowser = win.gBrowser;
     const tab = gBrowser.selectedTab;
     const opener = tab.owner || tab.openerTab;
     if (opener && opener !== tab && opener.isConnected && !opener.closing && gBrowser.visibleTabs.length > 1) {
@@ -227,6 +280,11 @@ export const WebfoxRemote = {
       return "quit";
     }
     this._exitUntil = now + EXIT_HINT_MS;
+    this._tvExit = tv;
+    if (tv) {
+      lazy.WebfoxTvMode.showToolbar(win); // the hint is there, and so is the menu to switch TV mode off
+      this.enterToolbar(win);
+    }
     this.showExitHint(win);
     return "exit hint";
   },

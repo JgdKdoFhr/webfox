@@ -40,6 +40,8 @@ display and no TV, only the webOS sysroot and Firefox's build sysroot.
 in a running build the same way: `back` (menus, dialogs, separate windows, history, exit hint), `arrows` (links and
 fields on a test page) and `toolbar` (page, toolbar and tabs); start a fresh browser for each. The keys are sent as
 trusted key events (nsITextInputProcessor); the GTK side of the remote (LG's key codes) can only be tested on a TV.
+`tools/tv-mode-test.py` checks TV mode (`WebfoxTvMode.sys.mjs`) the same way, against a small web server of its own
+instead of YouTube. Run `toolbar` and TV mode in a real window, also a virtual one: focus differs in `--headless`.
 `tools/net-audit.py` lists every outgoing connection of a fresh profile through a first start, a page, the add-ons
 page, the once-a-day tasks and a second start, from Firefox's own network log (docs/PRIVACY.md, "Checked").
 CI also runs `tools/check-features-doc.sh` (everything switched off is in docs/FEATURES.md) and

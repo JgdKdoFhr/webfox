@@ -6,6 +6,11 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 ## [Unreleased]
 
+### Added
+
+- YouTube opens in its interface for TVs, made for the remote. "YouTube for TV" in the menu switches between it and the
+  normal website (#49).
+
 ### Fixed
 
 - With little free memory, the memory guard switched back and forth between its two warning levels and cleaned up more
