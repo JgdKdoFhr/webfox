@@ -40,6 +40,8 @@ jobs:
     permissions:
       contents: write   # create the draft release
       actions: read     # download this run's package
+      id-token: write       # sign the attestation as this workflow
+      attestations: write   # store it with the repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,11 +57,16 @@ jobs:
           tools/beta-ipk.sh "$GITHUB_SHA"
           echo "VER=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
+      - name: signed proof of origin for exactly the checked package (public; docs/TESTING.md, "Install")
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/*.ipk
+
       - name: release notes from CHANGELOG.md
         run: |
           awk -v v="$VER" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md \
             > "$RUNNER_TEMP/notes.md"
-          printf '\nInstall: see [docs/TESTING.md](https://github.com/%s/blob/%s/docs/TESTING.md). SHA-256 checksum next to the IPK.\n' \
+          printf '\nInstall: see [docs/TESTING.md](https://github.com/%s/blob/%s/docs/TESTING.md). SHA-256 checksum next to the IPK; the guide also shows how to check that GitHub built it from this repository.\n' \
             "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 

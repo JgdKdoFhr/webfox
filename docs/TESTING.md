@@ -46,6 +46,9 @@ that); apps installed through it go with it.
 
 1. Check the download: the `.sha256` file next to the IPK holds its checksum (`sha256sum -c <file>.sha256` on Linux
    or macOS, `Get-FileHash` on Windows).
+   Optional, for releases after 0.3.0 (not test builds): check that GitHub built the file from this repository, with the
+   [GitHub CLI](https://cli.github.com) (signed in):
+   `gh attestation verify <file>.ipk --repo JgdKdoFhr/webfox --signer-workflow JgdKdoFhr/webfox/.github/workflows/release.yml`
 2. Install the IPK, a file named like `io.github.jgdkdofhr.webfox_0.3.0_arm.ipk`:
    - **Dev Manager:** add your TV, open **Apps**, choose **Install** and pick the file.
    - **Command line:** `ares-install -d <your-tv> io.github.jgdkdofhr.webfox_0.3.0_arm.ipk`
