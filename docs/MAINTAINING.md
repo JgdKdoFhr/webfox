@@ -142,7 +142,17 @@ Releases are public, so testers normally use those. For a build between two rele
    If the test fails, delete the draft and release the fix under the next version number. Version tags can't be
    moved or deleted (ruleset "version tags"), so check the commit before pushing one.
 
-Still to do: list webfox in Homebrew Channel.
+## Homebrew Channel
+
+Not listed yet (#87). Every release after 0.3.0 has a `io.github.jgdkdofhr.webfox.manifest.json`
+(`tools/homebrew-manifest.sh`), and the draft of the entry is in [webos/homebrew](../webos/homebrew). It gets
+submitted once, as a pull request to [webosbrew/apps-repo](https://github.com/webosbrew/apps-repo); after that,
+Homebrew Channel takes new versions from the latest release by itself.
+
+- GitHub's "latest release" skips pre-releases, so releases must be published without that mark from then on.
+- `webosRelease` is the oldest version webfox was tested on.
+- Check a package with their tool before submitting: `webosbrew-ipk-verify --details <ipk>` from
+  [dev-toolbox-cli](https://github.com/webosbrew/dev-toolbox-cli).
 
 ## Going public
 

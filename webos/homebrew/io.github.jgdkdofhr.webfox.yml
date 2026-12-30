@@ -1,0 +1,34 @@
+# Draft of webfox's entry in Homebrew Channel, not submitted yet. It goes into webosbrew/apps-repo as
+# packages/io.github.jgdkdofhr.webfox.yml, without this comment (docs/MAINTAINING.md, "Homebrew Channel").
+title: webfox
+iconUri: https://raw.githubusercontent.com/JgdKdoFhr/webfox/main/branding/largeIcon.png
+detailIconUri: https://raw.githubusercontent.com/JgdKdoFhr/webfox/main/branding/icon-512x512.png
+manifestUrl: https://github.com/JgdKdoFhr/webfox/releases/latest/download/io.github.jgdkdofhr.webfox.manifest.json
+category: internet
+pool: main
+shortDescription: Gecko browser (the engine of Firefox) with extensions, made for the remote
+description: |
+  A browser with Mozilla's Gecko engine, running as an ordinary webOS app. No root needed.
+
+  - Extensions from addons.mozilla.org; uBlock Origin and Privacy Badger are tested on the TV.
+  - Made for the remote: the pointer works as a mouse, the arrow keys move from link to link, Back closes menus and
+    goes back a page, and typing uses LG's on-screen keyboard.
+  - Built for the TV's memory: tabs you haven't used for a while are unloaded and load again when you open them.
+  - No telemetry, studies, AI features or promotions.
+
+  **Early development, tested on one TV:** an LG OLED C9 (2019, webOS 4.10). Reports from other models are welcome.
+
+  **Not possible:** Netflix and other DRM video, video calls, copy and paste. Video is decoded by the processor, not
+  by the TV's video hardware, so high resolutions can stutter.
+
+  **Security note:** Firefox's content sandbox can't run on webOS. A malicious site that exploits a browser bug has
+  fewer barriers than on a computer. Keep webfox updated and don't sign in to important accounts on the TV.
+
+  webfox is an unofficial, independent build. It is not made or endorsed by Mozilla.
+
+  Source, known issues and bug reports: [github.com/JgdKdoFhr/webfox](https://github.com/JgdKdoFhr/webfox)
+requirements:
+  webosRelease: '>=4.10'
+screenshots:
+  - url: https://raw.githubusercontent.com/JgdKdoFhr/webfox/main/docs/images/webfox-tv.png
+    caption: uBlock Origin on addons.mozilla.org, on an LG OLED C9

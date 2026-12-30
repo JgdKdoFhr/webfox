@@ -273,8 +273,10 @@ app.support.vendor="webfox $VER"
 EOF
 
 echo "== launcher"
+# (it only needs libc; the rpath tells Homebrew Channel's checker where the bundled libraries are)
 "$WEBOS_SDK/bin/$WEBOS_TRIPLE-gcc" -O2 -Wall -Wno-format-truncation -march=armv7-a -mfloat-abi=softfp -mfpu=neon \
   -DWEBFOX_VERSION="\"$VER\"" -DWEBFOX_COMMIT="\"$COMMIT\"" -DFIREFOX_ESR_VERSION="\"$ESR\"" \
+  -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../lib' \
   -o "$A/bin/webfox" "$FXW_ROOT/webos/launcher/webfox.c"
 
 echo "== libraries"
@@ -323,6 +325,17 @@ cat > "$A/appinfo.json" <<EOF
   "bgColor": "#0B1622",
   "resolution": "1920x1080",
   "requiredMemory": 350
+}
+EOF
+
+# LG's packager writes this file too; Homebrew Channel's checker reads nothing without it
+mkdir -p "$OUT/stage/data/usr/palm/packages/$APP"
+cat > "$OUT/stage/data/usr/palm/packages/$APP/packageinfo.json" <<EOF
+{
+  "id": "$APP",
+  "version": "$VER",
+  "app": "$APP",
+  "services": []
 }
 EOF
 
