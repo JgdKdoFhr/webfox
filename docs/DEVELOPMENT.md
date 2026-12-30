@@ -44,9 +44,8 @@ trusted key events (nsITextInputProcessor); the GTK side of the remote (LG's key
 page, the once-a-day tasks and a second start, from Firefox's own network log (docs/PRIVACY.md, "Checked").
 CI also runs `tools/check-features-doc.sh` (everything switched off is in docs/FEATURES.md) and
 `tools/check-patches.sh` (patch series apply, generated patches are current). `tools/beta-ipk.sh` prepares a
-tester IPK from a CI build (docs/MAINTAINING.md). The full TV build runs in `firefox-webos` on the maintainer's
-self-hosted runner while the repository is private, and in `firefox-webos-hosted` on GitHub's runners once it is
-public (#29).
+tester IPK from a CI build (docs/MAINTAINING.md). The full TV build runs in `firefox-webos-hosted` on GitHub's
+runners, for release tags or started by hand (docs/MAINTAINING.md, "Changes").
 
 ## Three ways to test
 

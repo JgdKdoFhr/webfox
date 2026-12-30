@@ -73,10 +73,26 @@ typos.
 
 - `develop`: all development; pull requests are squash-merged.
 - `main`: only releases, merged from `develop` with a **merge commit**. A squash merge would let the branches drift apart.
-- Rulesets for both branches enforce pull requests and the merge method.
+- Rulesets for both branches enforce pull requests and the merge method. That `main` only gets releases from `develop`
+  is up to the maintainer.
+- One pull request at a time for changes that build on each other: a pull request based on another open one conflicts
+  as soon as the first is squash-merged.
 
 A full build starts only for a release tag, or by hand to test on a TV:
 `gh workflow run firefox-webos-hosted.yml --ref develop` (about 1 h 15 min).
+
+**Caches:** CI may reuse finished parts for pull requests and test builds (the GTK libraries, keyed by everything they
+are built from). Builds for release tags compile everything from scratch, so that nothing stale ends up in a
+published package. Keep it that way when adding a cache.
+
+### Testing on the TV
+
+A test that decides about a release or a beta must run webfox the way users get it:
+
+- The CI package, not a local build. Help > About shows the version and the commit; compare both.
+- No debug settings: `/media/developer/temp/webfox-debug.env` must not exist on the TV. It can switch on GPU
+  rendering or logging, which users don't have. Its lines show up in `/tmp/webfox.log` as `debug env:`.
+- webfox restarted after the installation; check the log for crashes and a clean exit afterwards.
 
 ## Versions
 
@@ -86,7 +102,7 @@ separate from the Firefox ESR version it is built on.
 - While webfox is in development it stays at `0.MINOR.PATCH` (in semver, anything may change before 1.0):
   - MINOR for new features or changed behaviour: a new setting, something switched off, a new Firefox ESR base;
   - PATCH for builds with fixes only.
-- `1.0.0` once webfox is public, installs from Homebrew Channel and the tester feedback has settled.
+- `1.0.0` once webfox installs from Homebrew Channel and the tester feedback has settled.
 - webOS accepts only plain `x.y.z` app versions, so there is no `0.2.0-beta.1`. A beta is a normal version whose
   GitHub release is marked as a pre-release (tag `v0.2.0`).
 - Every IPK that leaves the build machine gets a new version: webOS may skip installing a package whose version is
@@ -96,17 +112,17 @@ separate from the Firefox ESR version it is built on.
 
 ## Beta builds for testers
 
+Releases are public, so testers normally use those. For a build between two releases:
+
 1. Raise `WEBFOX_VERSION` (see above) in a pull request into `develop`, merge it, start a test build (see "Changes")
    and wait for it to pass.
 2. Test that build on a TV.
 3. `tools/beta-ipk.sh <commit>` downloads the CI artifact, checks it (app ID, version, commit, no personal data)
-   and writes the IPK, its SHA-256 and the tester guide [TESTING.md](TESTING.md) to `$FXW_BETA_OUT`. The guide goes to
-   testers as a file, so keep it self-contained (no links into the repository, which they can't open while it is
-   private) and its "Known limits" current. Only CI
-   builds go out: local builds contain the build machine's home directory in Firefox's debug strings.
-   CI keeps artifacts for 3 days (private repositories have 500 MB of artifact storage). For an older commit,
-   rebuild it first: `gh run rerun <run id>` runs the same commit again.
-4. Hand it out; track testers and results in the beta testing issue (TV model, webOS version, build; no names or
+   and writes the IPK, its SHA-256 and the tester guide [TESTING.md](TESTING.md) to `$FXW_BETA_OUT`. Keep the guide's
+   "Known limits" current. Only CI builds go out: local builds contain the build machine's home directory in Firefox's
+   debug strings. CI keeps packages for 14 days; for an older commit, rebuild it first: `gh run rerun <run id>` runs
+   the same commit again.
+4. Hand it out; track testers and results in the testing issue (#52: TV model, webOS version, build; no names or
    contact details), and file what they find as separate issues.
 
 ## Releases
@@ -120,14 +136,15 @@ separate from the Firefox ESR version it is built on.
    `WEBFOX_VERSION` and the changelog, builds from scratch, checks the package with `tools/beta-ipk.sh` and creates
    a **draft** release with the IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests
    merged since the last release (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
-4. Test the IPK from the draft on a TV (`gh release download v0.4.0`), read the notes, and publish the draft by hand.
+4. Test the IPK from the draft on a TV (`gh release download v0.4.0`, see "Testing on the TV"), read the notes, and publish the draft by hand.
    If the test fails, delete the draft and release the fix under the next version number. Version tags can't be
    moved or deleted (ruleset "version tags"), so check the commit before pushing one.
 
-Once the repository is public: list webfox in Homebrew Channel, and add a build provenance attestation to the
-release workflow (GitHub offers attestations for private repositories only on Enterprise plans).
+Still to do: list webfox in Homebrew Channel, and add a build provenance attestation to the release workflow.
 
 ## Going public
+
+Done on 2026-12-29; kept as a record.
 
 The switch from a private to a public repository, in this order (#55). `tools/gh-go-public.sh` does the API steps;
 without `--apply` it only shows them.

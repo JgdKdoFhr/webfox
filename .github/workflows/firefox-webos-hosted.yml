@@ -1,5 +1,5 @@
 name: firefox-webos-hosted
-# Full Firefox build for the TV + IPK on GitHub's own runners, once the repository is public (#29, owner decision:
+# Full Firefox build for the TV + IPK on GitHub's own runners (#29, owner decision:
 # GitHub's runners, the owner's machine only as the fallback). Public repositories get 4 cores, 16 GB RAM and 6 hours
 # per job for free; every run starts from scratch. While the repository is private,
 # firefox-webos.yml builds on the self-hosted runner instead, and this workflow skips itself.

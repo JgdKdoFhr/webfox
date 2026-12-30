@@ -32,6 +32,8 @@ see what changed and why. Development happens on `develop`; `main` only receives
 3. Test it: `tests/run.py` for the desktop build, `tools/remote-test.py` for changes to the remote's keys; on a TV if
    your change affects the webOS build (say which model).
 4. Open a pull request into `develop`, link the issue ("Fixes #123") and fill in the template. CI must be green.
+   Don't base a pull request on another open one: squash merges make the second one conflict. Wait for the first to be
+   merged, or put both changes into one.
 5. Pull requests are squash-merged: the PR title becomes the commit title, so make it descriptive.
 
 ### Patches to upstream projects
