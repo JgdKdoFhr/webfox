@@ -11,6 +11,10 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 - With little free memory, the memory guard switched back and forth between its two warning levels and cleaned up more
   often than intended, which could make the page stutter (#83).
 
+### Changed
+
+- The package has the information Homebrew Channel needs to list webfox; it is not listed there yet (#87).
+
 ## [0.3.0] - 2026-12-30
 
 First public test version. Firefox ESR 153.9.0. Tested on one TV, an LG OLED C9 (webOS 4.10.2).
