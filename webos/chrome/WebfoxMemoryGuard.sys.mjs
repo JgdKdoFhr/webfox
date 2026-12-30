@@ -29,6 +29,7 @@
  *                                             memory-pressure "heap-minimize" round (all processes).
  *      critical (< webfox.memory.criticalMB): cap = webfox.memory.minLoaded at once + full minimizeMemoryUsage()
  *                                             (GC/CC, caches, bfcache, jemalloc dirty pages in every process).
+ *                                             Ends at webfox.memory.criticalRecoverMB, not right above criticalMB.
  *      normal   (>= webfox.memory.recoverMB): cap back to webfox.tabs.maxLoaded (tabs reload only when selected).
  *    While memory stays critical, the pause between full minimize rounds doubles (up to 8x minimizeCooldownMs):
  *    if another app holds the memory, minimizing again every 30 s only makes the visible page stutter.
@@ -87,6 +88,7 @@ const DEFAULTS = {
   "memory.pollMs": 2000, // poll interval while memory is fine (1 s while low/critical)
   "memory.lowMB": 400,
   "memory.criticalMB": 300,
+  "memory.criticalRecoverMB": 350, // critical ends here, so that it doesn't flip at criticalMB
   "memory.recoverMB": 500,
   "memory.minLoaded": 1, // lowest cap the watchdog goes to (the selected tab)
   "memory.lowStepMs": 5000, // while low: lower the cap by one this often
@@ -151,9 +153,15 @@ export function parseMeminfo(text) {
   return out;
 }
 
-/** Memory level with hysteresis: between low and recover, the previous state decides. */
-export function computeLevel(prev, availMB, { lowMB, criticalMB, recoverMB }) {
+/**
+ * Memory level with hysteresis: between critical and criticalRecover, and between low and recover, the previous
+ * state decides.
+ */
+export function computeLevel(prev, availMB, { lowMB, criticalMB, criticalRecoverMB, recoverMB }) {
   if (availMB < criticalMB) {
+    return LEVEL_CRITICAL;
+  }
+  if (prev == LEVEL_CRITICAL && availMB < Math.min(criticalRecoverMB, lowMB)) {
     return LEVEL_CRITICAL;
   }
   if (availMB < lowMB) {
@@ -587,6 +595,7 @@ class MemoryGuard {
       const thresholds = {
         lowMB: pref("memory.lowMB"),
         criticalMB: pref("memory.criticalMB"),
+        criticalRecoverMB: pref("memory.criticalRecoverMB"),
         recoverMB: pref("memory.recoverMB"),
       };
       const level = computeLevel(this.#level, mem.availMB, thresholds);

@@ -29,6 +29,7 @@ pref("webfox.memory.meminfoPath", "/proc/meminfo");
 pref("webfox.memory.pollMs", 2000);
 pref("webfox.memory.lowMB", 400);
 pref("webfox.memory.criticalMB", 300);
+pref("webfox.memory.criticalRecoverMB", 350);
 pref("webfox.memory.recoverMB", 500);
 pref("webfox.memory.minLoaded", 1);
 pref("webfox.memory.lowStepMs", 5000);
