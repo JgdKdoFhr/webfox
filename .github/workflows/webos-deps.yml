@@ -4,7 +4,7 @@ name: webos-deps
 # so target binaries are not executed at build time.
 on:
   push:
-    branches: [main]
+    branches: [develop]
     paths: [deps/**, patches/**, tools/**, spikes/**, .envrc, .github/workflows/webos-deps.yml]
   pull_request:
     paths: [deps/**, patches/**, tools/**, spikes/**, .envrc, .github/workflows/webos-deps.yml]

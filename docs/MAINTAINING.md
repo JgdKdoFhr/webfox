@@ -67,8 +67,16 @@ and yourself sane; nothing has to be answered the same day.
 
 ## Changes
 
-Every change, the maintainer's included, has an issue (what and why) and goes into `main` through a pull request that
-links it. No direct pushes, also not for docs, typos or releases. The ruleset `main` enforces it.
+Every change, the maintainer's included, has an issue (what and why) and goes into `develop` through a pull request that
+links it ("Fixes #n" closes the issue, because `develop` is the default branch). No direct pushes, also not for docs or
+typos.
+
+- `develop`: all development; pull requests are squash-merged.
+- `main`: only releases, merged from `develop` with a **merge commit**. A squash merge would let the branches drift apart.
+- Rulesets for both branches enforce pull requests and the merge method.
+
+A full build starts only for a release tag, or by hand to test on a TV:
+`gh workflow run firefox-webos-hosted.yml --ref develop` (about 1 h 15 min).
 
 ## Versions
 
@@ -88,8 +96,8 @@ separate from the Firefox ESR version it is built on.
 
 ## Beta builds for testers
 
-1. Raise `WEBFOX_VERSION` (see above) in a pull request, merge it, and wait for the `firefox-webos-hosted` build of the
-   merged commit to pass.
+1. Raise `WEBFOX_VERSION` (see above) in a pull request into `develop`, merge it, start a test build (see "Changes")
+   and wait for it to pass.
 2. Test that build on a TV.
 3. `tools/beta-ipk.sh <commit>` downloads the CI artifact, checks it (app ID, version, commit, no personal data)
    and writes the IPK, its SHA-256 and the tester guide [TESTING.md](TESTING.md) to `$FXW_BETA_OUT`. The guide goes to
@@ -105,12 +113,13 @@ separate from the Firefox ESR version it is built on.
 
 1. In [CHANGELOG.md](../CHANGELOG.md), move the entries under "Unreleased" into a section for the new version, with
    the date. `WEBFOX_VERSION` must already be that version (see "Versions").
-2. Merge that as a pull request.
-3. Tag the merged commit and push the tag: `git tag -a v0.4.0 <commit> -m "webfox 0.4.0" && git push origin v0.4.0`.
-   The `release` workflow does the rest in about 1.5 hours: it checks that the tag matches `WEBFOX_VERSION` and the
-   changelog, builds from scratch, checks the package with `tools/beta-ipk.sh` and creates a **draft** release with the
-   IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests merged since the last release
-   (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
+2. Merge that into `develop` as a pull request. If the Firefox side changed, start a test build and try it on a TV
+   first. Then open a pull request from `develop` into `main` ("webfox 0.4.0") and merge it with a merge commit.
+3. Tag that merge commit on `main` and push the tag: `git tag -a v0.4.0 <commit> -m "webfox 0.4.0" && git push origin v0.4.0`.
+   The `release` workflow does the rest in about 1.5 hours: it checks that the tag is on `main` and matches
+   `WEBFOX_VERSION` and the changelog, builds from scratch, checks the package with `tools/beta-ipk.sh` and creates
+   a **draft** release with the IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests
+   merged since the last release (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
 4. Test the IPK from the draft on a TV (`gh release download v0.4.0`), read the notes, and publish the draft by hand.
    If the test fails, delete the draft and release the fix under the next version number; don't move a pushed tag.
 
@@ -139,8 +148,8 @@ without `--apply` it only shows them.
 **After:**
 
 4. `tools/gh-go-public.sh after --apply`: private vulnerability reporting (#30, `SECURITY.md` points to it), secret
-   scanning with push protection, owner approval for workflows from all outside contributors' forks, and the ruleset
-   `main`: no deletion or force push, changes by pull request with green `lint` and `secrets` checks; the owner
+   scanning with push protection, owner approval for workflows from all outside contributors' forks, and the rulesets
+   `main` and `develop`: no deletion or force push, changes by pull request with green `lint` and `secrets` checks; the owner
    (admin role) can bypass them only inside a pull request. It also starts the first `firefox-webos-hosted` build.
 5. Settings → General → Social preview: upload `branding/social-preview.png` (#31; no API).
 6. Record the duration and disk use of that first hosted build in #29. Only if it does not fit (6 hours, disk):

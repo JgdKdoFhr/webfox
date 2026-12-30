@@ -3,29 +3,10 @@ name: firefox-webos
 # hosted runners are too small for Firefox). The runner keeps its workspace between runs, so builds are incremental.
 #
 # SECURITY: a self-hosted runner executes whatever the workflow says. This workflow therefore NEVER runs for pull
-# requests (a PR could change the workflow itself) - only for pushes to main and manual starts by the maintainer -
+# requests (a PR could change the workflow itself) - only for manual starts by the maintainer -
 # and only while the repository is private. Once it is public, firefox-webos-hosted.yml builds on GitHub's runners,
 # and the runner must be removed from the repository before the switch (#29).
 on:
-  push:
-    branches: [main]
-    paths:
-      - patches/**
-      - mozconfigs/webos
-      - webos/**
-      - deps/versions.env
-      - tools/build.sh
-      - tools/build-webos-deps.sh
-      - tools/firefox-source.sh
-      - tools/package-webos.sh
-      - tools/third-party.py
-      - licenses/**
-      - tools/bundle-libs.py
-      - tools/bootstrap-mozbuild.sh
-      - tools/setup.sh
-      - tools/setup-cross.sh
-      - branding/**
-      - .github/workflows/firefox-webos.yml
   workflow_dispatch:
 
 permissions:

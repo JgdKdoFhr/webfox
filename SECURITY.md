@@ -37,4 +37,4 @@ These are known and tracked; reports about them are not needed:
 
 ## Supported versions
 
-Only the latest commit on `main` and the latest beta or release build receive fixes.
+Only the latest commit on `develop` and the latest beta or release build receive fixes.
