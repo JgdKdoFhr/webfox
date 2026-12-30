@@ -69,7 +69,12 @@ const load = async (path, ready) => {
 const key = async (k, code = 0) => { const t = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
   t.beginInputTransactionForTests(win); const e = new win.KeyboardEvent("", { key: k, keyCode: code });
   R.lastAction = null; t.keydown(e); t.keyup(e); await sleep(1100); return R.lastAction; };
-const hidden = () => doc.getElementById("navigator-toolbox").getBoundingClientRect().height === 0;
+// hidden: out of the window, and the page has all of it
+const hidden = () => doc.getElementById("navigator-toolbox").getBoundingClientRect().bottom <= 0 &&
+  b().getBoundingClientRect().top === 0 && Math.abs(b().getBoundingClientRect().height - win.innerHeight) < 1;
+const errors = [];
+const listener = { observe(m) { if (m instanceof Ci.nsIScriptError && /urlbar|webfox/i.test(m.sourceName)) errors.push(m.errorMessage); } };
+Services.console.registerListener(listener);
 const mouse = async (type, y) => { win.synthesizeMouseEvent(type, 900, y, { button: 0, clickCount: type == "mousemove" ? 0 : 1 }); await sleep(300); };
 const isTv = t => t.tv && t.ua.includes("Web0S"), isPage = path => t => t.page === path && t.ua.includes("Firefox/");
 const PREFS = ["webfox.tv.enabled", "webfox.tv.hosts"];
@@ -144,6 +149,8 @@ try {
 }
 await sleep(300);
 check("afterwards: toolbar shown", !hidden());
+Services.console.unregisterListener(listener);
+check("no errors from the address bar or webfox", !errors.length, errors.slice(0, 5));
 return { checks };
 """
 

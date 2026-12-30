@@ -15,9 +15,13 @@
   :root {
     --focus-outline-width: 3px !important;
   }
-  /* TV mode (WebfoxTvMode.sys.mjs, #49): no toolbar and tabs above YouTube's TV interface */
+  /* TV mode (WebfoxTvMode.sys.mjs, #49): no toolbar and tabs above YouTube's TV interface. Not display: none: the
+     address bar follows the page's address and needs its text field laid out. */
   :root[webfox-tv-page] #navigator-toolbox {
-    display: none !important;
+    position: fixed !important;
+    top: -1000px !important;
+    width: 100% !important;
+    visibility: hidden !important;
   }
 }
 

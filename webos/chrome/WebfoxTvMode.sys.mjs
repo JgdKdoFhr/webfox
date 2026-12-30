@@ -195,7 +195,14 @@ export const WebfoxTvMode = {
   },
 
   showToolbar(win) {
+    if (!this.toolbarHidden(win)) {
+      return;
+    }
     win.document.documentElement.removeAttribute(HIDE_ATTRIBUTE);
+    // in a fullscreen window Firefox may have moved the toolbar away as well
+    if (win.fullScreen) {
+      win.FullScreen.showNavToolbox();
+    }
   },
 
   toolbarHidden(win) {
