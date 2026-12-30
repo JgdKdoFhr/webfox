@@ -1,22 +1,19 @@
 name: release
-# A tag vX.Y.Z creates a DRAFT GitHub release from the IPK that the firefox-webos (or firefox-webos-hosted) workflow
-# already built for that commit - the build a maintainer tested on a TV. Nothing is built here, so this runs on
-# GitHub's hosted runners, never on the self-hosted build runner. A maintainer publishes the draft by hand
-# (docs/MAINTAINING.md, "Releases").
-# Tag the commit whose firefox-webos build was tested; it must be on main and its build must have succeeded.
+# A tag vX.Y.Z builds webfox from scratch on GitHub's runners, checks the package and creates a DRAFT GitHub release with
+# the IPK, its checksum and the release notes. A maintainer tests the IPK from the draft on a TV and publishes the draft
+# by hand (docs/MAINTAINING.md, "Releases").
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
-  contents: write   # create the draft release
-  actions: read     # download the CI artifact
+  contents: read
 
 jobs:
-  draft:
+  verify:   # before the long build
     if: github.repository == 'JgdKdoFhr/webfox'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,13 +25,32 @@ jobs:
           ver=$(sed -n 's/^WEBFOX_VERSION=//p' deps/versions.env)
           [ "$GITHUB_REF_NAME" = "v$ver" ] || { echo "::error::tag $GITHUB_REF_NAME, deps/versions.env says $ver"; exit 1; }
           grep -q "^## \[$ver\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $ver"; exit 1; }
-          echo "VER=$ver" >> "$GITHUB_ENV"
 
-      - name: IPK from CI, checked (tools/beta-ipk.sh)
+  build:
+    needs: verify
+    uses: ./.github/workflows/firefox-webos-hosted.yml
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # create the draft release
+      actions: read     # download this run's package
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: IPK of this run, checked (tools/beta-ipk.sh)
         env:
           GH_TOKEN: ${{ github.token }}
           FXW_BETA_OUT: ${{ runner.temp }}/release
-        run: tools/beta-ipk.sh "$GITHUB_SHA"
+          FXW_BETA_RUN: ${{ github.run_id }}
+        run: |
+          tools/beta-ipk.sh "$GITHUB_SHA"
+          echo "VER=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
       - name: release notes from CHANGELOG.md
         run: |
