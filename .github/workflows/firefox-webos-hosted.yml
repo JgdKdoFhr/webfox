@@ -139,7 +139,21 @@ jobs:
           sudo fallocate -l 16G /swap-webfox && sudo chmod 600 /swap-webfox
           sudo mkswap /swap-webfox >/dev/null && sudo swapon /swap-webfox
           free -m; nproc
+      - name: compiled objects of earlier test builds (never for release tags)
+        id: sccache
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/sccache
+          # one entry per state of the Firefox side; a new state starts from the latest earlier one
+          key: sccache-${{ hashFiles('deps/versions.env', 'patches/firefox/**', 'mozconfigs/webos', 'branding/**') }}
+          restore-keys: sccache-
       - name: build Firefox for webOS
+        env:
+          FXW_SCCACHE: ${{ !startsWith(github.ref, 'refs/tags/') && '1' || '' }}
+          SCCACHE_DIR: ${{ github.workspace }}/build/sccache
+          SCCACHE_CACHE_SIZE: 3G
+          SCCACHE_IDLE_TIMEOUT: 0
         # the build writes to a log file; one status line a minute here shows what happened if the runner goes away
         run: |
           while sleep 60; do
@@ -150,6 +164,13 @@ jobs:
           status=$!
           trap 'kill $status 2>/dev/null || true' EXIT
           tools/build.sh webos
+      - name: sccache statistics
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          s=.mozbuild/sccache/sccache
+          $s --show-stats | grep -E 'Compile requests|Cache (hits|misses|errors)|Cache size' || true
+          $s --stop-server >/dev/null 2>&1 || true   # writes everything before the folder is saved
+          du -sh build/sccache
       - name: package IPK
         run: tools/package-webos.sh
       - name: disk use (for #29)
