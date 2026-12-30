@@ -34,26 +34,38 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sysroot
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}   # releases build everything from scratch
+        with:
+          path: build/webos-sysroot
+          # everything the GTK stack is built from; the same key in webos-deps.yml
+          key: sysroot-${{ hashFiles('deps/**', 'patches/**', '!patches/firefox/**', 'webos/im-module/**', 'tools/build-webos-deps.sh', 'tools/setup.sh', 'tools/setup-cross.sh', '.envrc') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.sysroot.outputs.cache-hit != 'true'
         with:
           path: |
             toolchain
             .tools
           key: tools-${{ hashFiles('deps/versions.env', 'tools/setup.sh', 'tools/setup-cross.sh') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.sysroot.outputs.cache-hit != 'true'
         with:
           path: build/webos-deps-src/*.tar.*
           key: upstream-${{ hashFiles('deps/versions.env') }}
           restore-keys: upstream-
       - name: project-local tools
+        if: steps.sysroot.outputs.cache-hit != 'true'
         run: |
           git config --global --add safe.directory "$PWD"
           [ -x toolchain/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-gcc ] || SETUP_SKIP_RUST=1 tools/setup.sh
           tools/setup-cross.sh
       - name: environment (same .envrc as on dev machines)
+        if: steps.sysroot.outputs.cache-hit != 'true'
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           direnv allow . && direnv export gha >> "$GITHUB_ENV"
       - name: GTK stack for webOS
+        if: steps.sysroot.outputs.cache-hit != 'true'
         run: tools/build-webos-deps.sh
       - name: pack the sysroot (artifacts lose symlinks)
         run: tar -C build -cf webos-sysroot.tar webos-sysroot
