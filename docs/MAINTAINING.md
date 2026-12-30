@@ -121,7 +121,8 @@ separate from the Firefox ESR version it is built on.
    a **draft** release with the IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests
    merged since the last release (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
 4. Test the IPK from the draft on a TV (`gh release download v0.4.0`), read the notes, and publish the draft by hand.
-   If the test fails, delete the draft and release the fix under the next version number; don't move a pushed tag.
+   If the test fails, delete the draft and release the fix under the next version number. Version tags can't be
+   moved or deleted (ruleset "version tags"), so check the commit before pushing one.
 
 Once the repository is public: list webfox in Homebrew Channel, and add a build provenance attestation to the
 release workflow (GitHub offers attestations for private repositories only on Enterprise plans).
