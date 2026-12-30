@@ -4,6 +4,11 @@
 #
 # Toolchains not provided by the sysroot (clang, rust, node, nasm, cbindgen) are fetched into $MOZBUILD_STATE_PATH.
 ac_add_options --enable-bootstrap
+# FXW_SCCACHE=1: reuse compiled objects from earlier builds (sccache, comes with Mozilla's toolchains; cache folder:
+# SCCACHE_DIR). For test builds only, never for a release (docs/MAINTAINING.md, "Changes").
+if [ -n "${FXW_SCCACHE:-}" ]; then
+  ac_add_options --with-ccache=sccache
+fi
 
 ac_add_options --enable-application=browser
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../../build/obj-webos
