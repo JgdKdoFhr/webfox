@@ -32,7 +32,7 @@ fxq = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fxq)
 
 PRELUDE = r"""
-const { WebfoxMemoryGuard: G } = ChromeUtils.importESModule("resource://webfox/WebfoxMemoryGuard.sys.mjs");
+const { WebfoxMemoryGuard: G, computeLevel } = ChromeUtils.importESModule("resource://webfox/WebfoxMemoryGuard.sys.mjs");
 const win = Services.wm.getMostRecentWindow("navigator:browser");
 const gB = win.gBrowser;
 const sleep = ms => new Promise(r => win.setTimeout(r, ms));
@@ -232,12 +232,22 @@ WATCHDOG = PRELUDE + r"""
 const fake = PathUtils.join(PathUtils.tempDir, "webfox-fake-meminfo");
 const low = Services.prefs.getIntPref("webfox.memory.lowMB", 400);
 const crit = Services.prefs.getIntPref("webfox.memory.criticalMB", 300);
+const critRec = Services.prefs.getIntPref("webfox.memory.criticalRecoverMB", 350);
 const rec = Services.prefs.getIntPref("webfox.memory.recoverMB", 500);
 const writeAvail = mb => IOUtils.writeUTF8(fake,
   `MemTotal:  1900000 kB\nMemFree:  ${mb * 1024} kB\nMemAvailable:  ${mb * 1024} kB\nCmaTotal:  400000 kB\nCmaFree:  20000 kB\n`);
 const level = () => G.state().level;
 const mine = [];
 const saved = ["memory.meminfoPath", "memory.lowStepMs", "memory.minimizeCooldownMs"];
+// Levels for a series of MemAvailable values, repeated levels left out.
+const levels = (prev, values, t) => values.map(v => (prev = computeLevel(prev, v, t))).filter((l, i, a) => l != a[i - 1]);
+const T = { lowMB: 400, criticalMB: 300, criticalRecoverMB: 350, recoverMB: 500 };
+const seen = [365, 288, 303, 293, 301, 296, 305];   // LG C9, 0.3.0: flipped low/critical three times
+check("values from the TV: critical once, no flipping", levels("normal", seen, T).join() == "low,critical", levels("normal", seen, T));
+check("recovery goes critical -> low -> normal at 350 and 500 MB",
+      levels("critical", [349, 350, 499, 500], T).join() == "critical,low,normal", levels("critical", [349, 350, 499, 500], T));
+check("lowMB set below criticalRecoverMB: critical ends at lowMB",
+      levels("critical", [310, 320], { ...T, lowMB: 320 }).join() == "critical,low", levels("critical", [310, 320], { ...T, lowMB: 320 }));
 try {
   await writeAvail(rec + 300);
   Services.prefs.setIntPref("webfox.memory.lowStepMs", 1500);
@@ -261,6 +271,11 @@ try {
   const st = G.state();
   check("critical: only protected tabs stay loaded", st.loaded.every(t => t.protectedBy), st.loaded);
   check("critical: memory minimized", st.minimized > min0, st.events.slice(-4));
+  await writeAvail(crit + 5);
+  await sleep(3000);
+  check("just above criticalMB: stays critical (hysteresis)", level() == "critical", level());
+  await writeAvail(critRec + 5);
+  check("low again above criticalRecoverMB", await waitFor(() => level() == "low", 6000), G.state().availableMB);
   await writeAvail((low + rec) >> 1);
   await sleep(3000);
   check("between low and recover: stays low (hysteresis)", level() == "low", level());
