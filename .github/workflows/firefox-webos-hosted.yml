@@ -133,13 +133,30 @@ jobs:
         with:
           name: webos-sysroot-${{ github.sha }}
       - name: unpack the GTK stack
-        run: tar -C build -xf webos-sysroot.tar && rm webos-sysroot.tar
+        # webos-pkg-config (mozconfigs/webos) contains this checkout's path: written here, not taken from the deps job
+        run: |
+          tar -C build -xf webos-sysroot.tar && rm webos-sysroot.tar
+          tools/build-webos-deps.sh cross
       - name: Firefox source + patch series
         run: tools/firefox-source.sh sync
       - name: Mozilla toolchains (clang, host sysroot)
         run: tools/bootstrap-mozbuild.sh
+      - name: more swap (linking Firefox needs a lot of memory)
+        run: |
+          sudo fallocate -l 16G /swap-webfox && sudo chmod 600 /swap-webfox
+          sudo mkswap /swap-webfox >/dev/null && sudo swapon /swap-webfox
+          free -m; nproc
       - name: build Firefox for webOS
-        run: tools/build.sh webos
+        # the build writes to a log file; one status line a minute here shows what happened if the runner goes away
+        run: |
+          while sleep 60; do
+            log=$(ls -t build/logs/webos-*.log 2>/dev/null | head -1)
+            echo "$(date +%T) $(free -m | awk '/^Mem/{printf "mem used %s free %s MB", $3, $7} /^Swap/{printf ", swap used %s MB", $3}')," \
+              "disk free $(df -h --output=avail / | tail -1 | tr -d ' ') | $(tail -n 1 "$log" 2>/dev/null | cut -c1-140)"
+          done &
+          status=$!
+          trap 'kill $status 2>/dev/null || true' EXIT
+          tools/build.sh webos
       - name: package IPK
         run: tools/package-webos.sh
       - name: disk use (for #29)
