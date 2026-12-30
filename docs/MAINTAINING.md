@@ -133,14 +133,16 @@ Releases are public, so testers normally use those. For a build between two rele
    first. Then open a pull request from `develop` into `main` ("webfox 0.4.0") and merge it with a merge commit.
 3. Tag that merge commit on `main` and push the tag: `git tag -a v0.4.0 <commit> -m "webfox 0.4.0" && git push origin v0.4.0`.
    The `release` workflow does the rest in about 1.5 hours: it checks that the tag is on `main` and matches
-   `WEBFOX_VERSION` and the changelog, builds from scratch, checks the package with `tools/beta-ipk.sh` and creates
-   a **draft** release with the IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests
-   merged since the last release (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
-4. Test the IPK from the draft on a TV (`gh release download v0.4.0`, see "Testing on the TV"), read the notes, and publish the draft by hand.
+   `WEBFOX_VERSION` and the changelog, builds from scratch, checks the package with `tools/beta-ipk.sh`, signs
+   a proof of origin for it (build provenance attestation, public and permanent) and creates a **draft** release with
+   the IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests merged since the last
+   release (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
+4. Test the IPK from the draft on a TV (`gh release download v0.4.0`, see "Testing on the TV"), check its origin
+   (`gh attestation verify`, command in [TESTING.md](TESTING.md), "Install"), read the notes, and publish the draft by hand.
    If the test fails, delete the draft and release the fix under the next version number. Version tags can't be
    moved or deleted (ruleset "version tags"), so check the commit before pushing one.
 
-Still to do: list webfox in Homebrew Channel, and add a build provenance attestation to the release workflow.
+Still to do: list webfox in Homebrew Channel.
 
 ## Going public
 
