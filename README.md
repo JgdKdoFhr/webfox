@@ -18,8 +18,9 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 > context menus), Back, arrow keys and the on-screen keyboard work, and uBlock Origin and Privacy Badger install and
 > run. Expect rough edges and do not sign in to important accounts: Firefox's content sandbox cannot run on webOS
 > ([docs/FEATURES.md](docs/FEATURES.md)).
-> There is no release to download yet. Reports from other TVs are welcome: [docs/TESTING.md](docs/TESTING.md). Planning
-> happens in the [milestones](../../milestones) and [issues](../../issues).
+> **Download:** the [releases page](../../releases) has the installation package (IPK); [docs/TESTING.md](docs/TESTING.md)
+> explains how to install it and how to report how it runs on your TV. Planning happens in the
+> [milestones](../../milestones) and [issues](../../issues).
 
 ![webfox on an LG OLED C9: the uBlock Origin page on addons.mozilla.org, with uBlock Origin and Privacy Badger installed](docs/images/webfox-tv.png)
 
@@ -72,7 +73,7 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 - [ ] TV essentials (M10): the remote's Back and arrow keys (page, toolbar, tabs) done; still open: hardware video
   through LG's decoder (H.264 up to 1080p30 on webOS 4, planned in #47), a TV mode for sites, no screen saver during
   video
-- [ ] Going public and a first release IPK (M9)
+- [x] Public repository and first release, 0.3.0 (M9)
 
 ## Building
 
