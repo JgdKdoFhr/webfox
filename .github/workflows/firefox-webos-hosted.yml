@@ -1,13 +1,12 @@
 name: firefox-webos-hosted
 # Full Firefox build for the TV + IPK on GitHub's own runners, once the repository is public (#29, owner decision:
 # GitHub's runners, the owner's machine only as the fallback). Public repositories get 4 cores, 16 GB RAM and 6 hours
-# per job for free; every run starts from scratch, so a build takes a few hours. While the repository is private,
+# per job for free; every run starts from scratch. While the repository is private,
 # firefox-webos.yml builds on the self-hosted runner instead, and this workflow skips itself.
 #
 # Two jobs: the GTK stack needs Debian sid (newer wayland-scanner, as in webos-deps.yml) and runs in that container;
 # Firefox needs the runner's disk, which only a job without a container can free.
-# NOT TESTED YET: GitHub-hosted runs of private repositories are smaller and limited; the first run after going public
-# is the test (duration and disk use go into #29).
+# A run takes about 1 h 15 min (#67). The release workflow calls this one for tags.
 on:
   push:
     branches: [main]
@@ -29,12 +28,13 @@ on:
       - branding/**
       - .github/workflows/firefox-webos-hosted.yml
   workflow_dispatch:
+  workflow_call:      # release.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: firefox-webos-hosted
+  group: firefox-webos-hosted-${{ github.ref }}   # a merge must not cancel the build of a release tag
   cancel-in-progress: true
 
 jobs:

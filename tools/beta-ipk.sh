@@ -4,7 +4,8 @@
 # Only CI-built IPKs go to testers: a local build contains the build machine's home directory in Firefox's debug and
 # build-configuration strings. This script
 #   1. downloads the artifact webfox-ipk-<sha> of that commit from the firefox-webos or firefox-webos-hosted
-#      workflow (the run must have succeeded),
+#      workflow, or from the release workflow for a tag (the run must have succeeded; FXW_BETA_RUN=<run id> takes the
+#      package of that run instead, also while it is still running: the release workflow checks its own build),
 #   2. checks the package: app ID, version = WEBFOX_VERSION at that commit, the About string names that commit (not
 #      "-dirty"), no local home directory or Windows user path, none of the strings in FXW_PRIVATE_PATTERNS,
 #   3. writes the IPK, its SHA-256 and the tester guide (docs/TESTING.md) to $FXW_BETA_OUT (default build/beta).
@@ -27,11 +28,11 @@ git branch -r --contains "$sha" | grep -q . || { echo "$short is not pushed; CI 
 want=$(git show "$sha:deps/versions.env" | sed -n 's/^WEBFOX_VERSION=//p')
 
 # firefox-webos: the self-hosted runner (private repository); firefox-webos-hosted: GitHub's runners (public, #29)
-run=
-for wf in firefox-webos firefox-webos-hosted; do
+run=${FXW_BETA_RUN:-}
+for wf in firefox-webos firefox-webos-hosted release; do
+  [[ -n $run ]] && break
   run=$(gh run list --workflow "$wf" --commit "$sha" --json databaseId,status,conclusion \
     --jq '[.[] | select(.conclusion == "success")][0].databaseId // empty' 2>/dev/null) || run=
-  [[ -n $run ]] && break
 done
 [[ -n $run ]] || { echo "no successful firefox-webos(-hosted) run for $short (still running, failed, or not built)"; exit 1; }
 

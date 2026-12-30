@@ -105,16 +105,14 @@ separate from the Firefox ESR version it is built on.
 
 1. In [CHANGELOG.md](../CHANGELOG.md), move the entries under "Unreleased" into a section for the new version, with
    the date. `WEBFOX_VERSION` must already be that version (see "Versions").
-2. Merge that as a pull request. Changes to the changelog alone start no build: `gh workflow run
-   firefox-webos-hosted.yml` does. Wait for the build of the merged commit and test it on a TV. Until the tag is set,
-   merge nothing that starts another build: it would cancel this one.
-3. Tag that commit and push the tag: `git tag -a v0.2.0 <commit> -m "webfox 0.2.0" && git push origin v0.2.0`.
-   The `release` workflow checks that the tag matches `WEBFOX_VERSION` and the changelog, takes the IPK CI built for
-   that commit (no new build; it runs `tools/beta-ipk.sh`, so the same checks apply) and creates a **draft** release
-   with the IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests merged since the last
-   release (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
-4. Review the draft and publish it by hand. While the repository is private, only collaborators see releases;
-   testers get the IPK directly.
+2. Merge that as a pull request.
+3. Tag the merged commit and push the tag: `git tag -a v0.4.0 <commit> -m "webfox 0.4.0" && git push origin v0.4.0`.
+   The `release` workflow does the rest in about 1.5 hours: it checks that the tag matches `WEBFOX_VERSION` and the
+   changelog, builds from scratch, checks the package with `tools/beta-ipk.sh` and creates a **draft** release with the
+   IPK, its SHA-256 and the changelog section; below it GitHub lists the pull requests merged since the last release
+   (their titles, so make them descriptive). Versions before 1.0.0 are marked as pre-releases.
+4. Test the IPK from the draft on a TV (`gh release download v0.4.0`), read the notes, and publish the draft by hand.
+   If the test fails, delete the draft and release the fix under the next version number; don't move a pushed tag.
 
 Once the repository is public: list webfox in Homebrew Channel, and add a build provenance attestation to the
 release workflow (GitHub offers attestations for private repositories only on Enterprise plans).
