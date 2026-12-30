@@ -29,6 +29,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sysroot
+        with:
+          path: build/webos-sysroot
+          # everything the GTK stack is built from; the same key in firefox-webos-hosted.yml
+          key: sysroot-${{ hashFiles('deps/**', 'patches/**', '!patches/firefox/**', 'webos/im-module/**', 'tools/build-webos-deps.sh', 'tools/setup.sh', 'tools/setup-cross.sh', '.envrc') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             toolchain
@@ -49,7 +55,7 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           direnv allow . && direnv export gha >> "$GITHUB_ENV"
       - name: GTK stack for webOS
-        run: tools/build-webos-deps.sh
+        run: tools/build-webos-deps.sh ${{ steps.sysroot.outputs.cache-hit == 'true' && 'cross' || '' }}
       - name: spikes (IPKs)
         run: |
           spikes/hello-wayland/build.sh
