@@ -83,6 +83,16 @@ for rule in main:merge develop:squash; do
  ]}
 EOF
 done
+echo "== ruleset for version tags (v*): can be created, but not moved or deleted, no bypass"
+if gh api "repos/$REPO/rulesets" --jq '.[].name' | grep -qx "version tags"; then
+  echo "   ruleset 'version tags' exists already"
+else
+  run gh api -X POST "repos/$REPO/rulesets" --silent --input - <<'EOF'
+{"name": "version tags", "target": "tag", "enforcement": "active",
+ "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+ "bypass_actors": [], "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}]}
+EOF
+fi
 echo "== first build on GitHub's runners (#29: record duration and disk use there)"
 run gh workflow run firefox-webos-hosted.yml -R "$REPO"
 $apply || echo "(dry run: nothing changed; add --apply)"
