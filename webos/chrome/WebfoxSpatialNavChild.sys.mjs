@@ -15,9 +15,13 @@
 // - OK (Enter) on a focused element that Enter does not activate by itself (role="button" and the like) clicks it.
 // - The focus frame is in webfox-ui.css (:focus-visible on web pages).
 // Not yet: elements inside shadow DOM and frames.
-// webfox.remote.arrowNavigation = false switches it off.
+// webfox.remote.arrowNavigation = false switches it off. It also stays out of TV pages (WebfoxTvMode.sys.mjs, #49),
+// which have their own; Back comes to them from here.
 
 const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
+});
 ChromeUtils.defineLazyGetter(lazy, "enabled", () => {
   const read = () => Services.prefs.getBoolPref("webfox.remote.arrowNavigation", true);
   const state = { value: read() };
@@ -40,12 +44,44 @@ const TEXT_INPUTS = new Set(["", "text", "search", "email", "url", "tel", "passw
 // below (beside) it: rows of links with slightly different heights
 const OVERLAP = 0.3;
 
+// Back on LG's remote, as webOS sends it to web apps
+const LG_BACK_KEYCODE = 461;
+// a page that uses Back has moved its focus or its address after this time
+const BACK_REACTION_MS = 700;
+
 export class WebfoxSpatialNavChild extends JSWindowActorChild {
+  // TV mode: give Back to the page. Resolves to true if the page did something with it.
+  async receiveMessage(message) {
+    if (message.name !== "WebfoxSpatialNav:TvBack") {
+      return undefined;
+    }
+    const win = this.contentWindow;
+    const doc = this.document;
+    const before = [win.location.href, doc.activeElement];
+    const init = { key: "GoBack", keyCode: LG_BACK_KEYCODE, which: LG_BACK_KEYCODE, bubbles: true, cancelable: true };
+    for (const type of ["keydown", "keyup"]) {
+      (doc.activeElement || doc.body || doc).dispatchEvent(new win.KeyboardEvent(type, init));
+    }
+    const changed = () => win.location.href !== before[0] || doc.activeElement !== before[1];
+    for (let waited = 0; waited < BACK_REACTION_MS && !changed(); waited += 100) {
+      await new Promise(resolve => lazy.setTimeout(resolve, 100));
+    }
+    return changed();
+  }
+
+  isTvPage() {
+    const tv = Services.prefs.getStringPref("webfox.tv.userAgent", "");
+    return !!tv && this.browsingContext.top.customUserAgent === tv;
+  }
+
   handleEvent(event) {
     if (event.type !== "keydown" || event.defaultPrevented || !lazy.enabled.value) {
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) {
+      return;
+    }
+    if (this.isTvPage()) {
       return;
     }
     if (event.key === "Enter") {
