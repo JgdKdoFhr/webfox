@@ -146,6 +146,46 @@ def ublock_blocks(m, opts):
 
 
 @test
+def skipped_collections(m, opts):
+    """Remote Settings leaves out the collections named in the pref (#56). No network: the server's answers are made up."""
+    r = m.js("""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const { Utils } = ChromeUtils.importESModule("resource://services-settings/Utils.sys.mjs");
+        const { RemoteSettings } = ChromeUtils.importESModule("resource://services-settings/remote-settings.sys.mjs");
+        const { RemoteSettingsClient } = ChromeUtils.importESModule("resource://services-settings/RemoteSettingsClient.sys.mjs");
+        const PREF = "services.settings.skipped_collections", names = ["ai-window-prompts", "password-rules"], proto = RemoteSettingsClient.prototype;
+        const was = { skip: Object.getOwnPropertyDescriptor(Utils, "shouldSkipRemoteActivity"), latest: Utils.fetchLatestChanges,
+                      bundle: Utils.fetchChangesetsBundle, sync: proto.maybeSync, valid: proto.validateCollectionSignature };
+        let synced = [];
+        try {
+          Object.defineProperty(Utils, "shouldSkipRemoteActivity", { configurable: true, get: () => false });
+          Utils.fetchLatestChanges = async () => ({ serverTimeMillis: Date.now(), timestamp: '"1"', ageSeconds: 0,
+            changes: names.map(collection => ({ bucket: "main", collection, last_modified: 1 })) });
+          Utils.fetchChangesetsBundle = async () => ["webfox-test-a", "webfox-test-b"].map(id => ({ metadata: { bucket: "main", id }, timestamp: 1, changes: [] }));
+          proto.maybeSync = async function () { synced.push(this.collectionName); };
+          proto.validateCollectionSignature = async () => {};
+          Services.prefs.setStringPref(PREF, "ai-window-prompts, webfox-test-a");
+          await RemoteSettings.pollChanges();
+          RemoteSettings._ongoingExtractBundlePromise = null; // the real one may have been loaded at startup
+          const skipped = synced, bundle = await RemoteSettings.pullStartupBundle();
+          synced = [];
+          Services.prefs.setStringPref(PREF, "");
+          await RemoteSettings.pollChanges();
+          return { skipped, bundle, all: synced };
+        } finally {
+          Services.prefs.clearUserPref(PREF);
+          Object.defineProperty(Utils, "shouldSkipRemoteActivity", was.skip);
+          Utils.fetchLatestChanges = was.latest; Utils.fetchChangesetsBundle = was.bundle;
+          proto.maybeSync = was.sync; proto.validateCollectionSignature = was.valid;
+        }
+      })().then(done, e => done({ error: String(e) }));
+    """, asynchronous=True)
+    assert r == {"skipped": ["password-rules"], "bundle": ["main/webfox-test-b"], "all": ["ai-window-prompts", "password-rules"]}, r
+    return r
+
+
+@test
 def memory(m, opts):
     r = m.js("""const done = arguments[arguments.length-1];
       ChromeUtils.requestProcInfo().then(p => { const all = [p, ...p.children];

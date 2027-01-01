@@ -66,7 +66,7 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
 - [x] Firefox on the TV: pages, menus and popups, remote pointer, typing with the on-screen keyboard (M4)
 - [x] Memory strip-down: fewer processes, capped caches, tab limit, memory watchdog, slimmer build (M5)
 - [x] webfox branding and theme (browser and GTK), version 0.2.0 for the first testers
-- [ ] Faster startup (M6): first picture about 3.1 s after the browser process starts on the C9 (warm start), down from about 4.1 s
+- [x] Faster startup (M6): first picture about 3.1 s after the browser process starts on the C9 (warm start), down from about 4.1 s
 - [ ] Privacy and security hardening (M7): connection audit done (only Mozilla's Remote Settings besides the pages
   you visit, `tools/net-audit.py`); still open: telemetry and studies removed from the build, the content sandbox
 - [x] uBlock Origin and Privacy Badger on the TV
