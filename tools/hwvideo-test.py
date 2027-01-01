@@ -112,6 +112,9 @@ try {
     await v.play(); check("plays on", await runs(v), info(v));
     v.currentTime = 3.3; check("seek", await on(v, "seeked") && near(v.currentTime, 3.3), info(v));
     check("plays after the seek", await until(() => v.currentTime > 3.7) && v.currentTime < 4.6, info(v));
+    v.currentTime = 2.9; await on(v, "seeked"); let still = 0, last = v.currentTime, since = performance.now(), low = 9;
+    for (const e = since + 1500; performance.now() < e; await sleep(20)) { const n = v.currentTime; low = Math.min(low, n); if (n !== last) { last = n; since = performance.now(); } still = Math.max(still, performance.now() - since); }
+    check("after a seek the time soon goes on, from the target", still < 1000 && low >= 2.85 && last > 3.2, [still, low, last]);
     v.currentTime = 1; v.currentTime = 4; v.currentTime = 2;
     check("three seeks in a row: the last one counts", await until(() => !v.seeking) && near(v.currentTime, 2), info(v));
     check("and plays", await until(() => v.currentTime > 2.3) && v.currentTime < 3.5, info(v));

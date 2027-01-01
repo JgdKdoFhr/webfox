@@ -23,7 +23,8 @@ enum {
   WV_AUDIO,    /* S16LE interleaved PCM */
   WV_PLAY,
   WV_PAUSE,
-  WV_SEEK,     /* time_us: drop what is buffered; the next samples start at this time */
+  WV_SEEK,     /* time_us: drop what is buffered; the next samples start at this time. Optional int64_t: the time to show,
+                * if that is later: the video before it is rushed through, and sound has to start there */
   WV_VOLUME,   /* uint32_t, 0..100 */
   WV_EOS,      /* no more samples until a WV_SEEK */
   WV_LEVEL,    /* uint32_t, enum wv_level */
@@ -57,7 +58,8 @@ enum {
 };
 
 #define WV_MAX_MESSAGE (8u << 20)  /* one sample */
-#define WV_MAX_QUEUED (24u << 20)  /* not yet taken by LG's player; Firefox should stay about 1-2 s ahead */
+#define WV_MAX_QUEUED (48u << 20)  /* not yet taken by LG's player; Firefox should stay about 1-2 s ahead, after a seek
+                                    * also the seconds from the keyframe to the place to show */
 
 /* Starts the process that waits for videos on `socket_path`. Call it in the launcher, before any threads exist.
  * Returns its pid, or -1. It ends with this process. If LG's player turns out not to work on this TV, the socket is

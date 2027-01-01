@@ -166,6 +166,17 @@ def test(tmp, keep):
         check("a half-transparent bar lets it through", abs(r - 127) < 4 and abs(g - 64) < 4 and abs(b - 127) < 4, (r, g, b))
         check("the page around it is not transparent", im.getpixel((want[0] - 5, want[1] + 50)) == (0, 0, 255))
 
+        corners = "document.querySelector('#box').style.cssText += ';border-radius:12px;overflow:%s'"
+        for how in "hidden", "clip":   # YouTube's player; drawn without a layer of its own, the hole would be black
+            m.js(corners % how, "content")
+            im = shot(f"1-round-{how}")
+            check(f"in round corners ({how}): still a hole", im.getpixel((want[0] + 420, want[1] + 200)) == MAGENTA and placed() == want, hole(im))
+        m.js("const b = document.querySelector('#box').style; b.borderRadius = b.overflow = ''; "
+             "document.querySelector('#box').insertAdjacentHTML('beforeend', '<div id=blur style=\"position:absolute;right:20px;top:20px;width:90px;height:50px;backdrop-filter:blur(8px)\"></div>')", "content")
+        im = shot("1-blur")
+        check("with a button that blurs what is behind it: still a hole", im.getpixel((want[0] + 420, want[1] + 200)) == MAGENTA, hole(im))
+        m.js("document.querySelector('#blur').remove()", "content")
+
         other = "const d = arguments[arguments.length - 1], v = document.body.appendChild(document.createElement('video')); v.id = 'other'; " \
                 "v.style.cssText = 'position:absolute;left:1200px;top:150px;width:560px;height:320px'; v.onloadeddata = () => d(true); " \
                 "v.src = 'test/gizmo.mp4'; setTimeout(d, 8000, false);"

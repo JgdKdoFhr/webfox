@@ -1,0 +1,173 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:14:27 +0100
+Subject: [PATCH] gfx: keep a video hole open in round corners and behind
+ blurred buttons
+
+A video with a complex clip, such as the round corners of YouTube's player, got
+no compositor surface and was drawn into a tile. A hole drawn there is opaque
+black, so the TV's picture could not be seen. The same with a backdrop filter in
+the same slice.
+
+Holes are now marked in the image descriptor and always get a surface. The clip
+is reduced to its rectangle: the corners are square.
+
+diff --git a/gfx/layers/composite/TextureHost.cpp b/gfx/layers/composite/TextureHost.cpp
+index 8605fee..a5d23a2 100644
+--- a/gfx/layers/composite/TextureHost.cpp
++++ b/gfx/layers/composite/TextureHost.cpp
+@@ -584,6 +584,7 @@ void BufferTextureHost::PushResourceUpdates(
+     }
+     wr::ImageDescriptor descriptor(GetSize(), stride.value(), *format,
+                                    wr::ToOpacityType(GetFormat()));
++    descriptor.is_video_hole = bool(mFlags & TextureFlags::VIDEO_HOLE);
+     (aResources.*method)(aImageKeys[0], descriptor, aExtID, imageType, 0,
+                          /* aNormalizedUvs */ false);
+   } else {
+diff --git a/gfx/webrender_bindings/WebRenderTypes.h b/gfx/webrender_bindings/WebRenderTypes.h
+index 6fb6cf4..b95d802 100644
+--- a/gfx/webrender_bindings/WebRenderTypes.h
++++ b/gfx/webrender_bindings/WebRenderTypes.h
+@@ -134,6 +134,7 @@ struct ImageDescriptor : public WrImageDescriptor {
+     stride = 0;
+     opacity = aOpacityType;
+     prefer_compositor_surface = aPreferCompositorSurface;
++    is_video_hole = false;
+   }
+ 
+   ImageDescriptor(const gfx::IntSize& aSize, int32_t aByteStride,
+@@ -145,6 +146,7 @@ struct ImageDescriptor : public WrImageDescriptor {
+     stride = aByteStride;
+     opacity = aOpacityType;
+     prefer_compositor_surface = aPreferCompositorSurface;
++    is_video_hole = false;
+   }
+ };
+ 
+diff --git a/gfx/webrender_bindings/src/bindings.rs b/gfx/webrender_bindings/src/bindings.rs
+index 9823647..9326ca7 100644
+--- a/gfx/webrender_bindings/src/bindings.rs
++++ b/gfx/webrender_bindings/src/bindings.rs
+@@ -371,6 +371,7 @@ pub struct WrImageDescriptor {
+     pub opacity: OpacityType,
+     // TODO(gw): Remove this flag (use prim flags instead).
+     pub prefer_compositor_surface: bool,
++    pub is_video_hole: bool,
+ }
+ 
+ impl<'a> From<&'a WrImageDescriptor> for ImageDescriptor {
+@@ -380,6 +381,9 @@ impl<'a> From<&'a WrImageDescriptor> for ImageDescriptor {
+         if desc.opacity == OpacityType::Opaque {
+             flags |= ImageDescriptorFlags::IS_OPAQUE;
+         }
++        if desc.is_video_hole {
++            flags |= ImageDescriptorFlags::IS_VIDEO_HOLE;
++        }
+ 
+         ImageDescriptor {
+             size: DeviceIntSize::new(desc.width, desc.height),
+diff --git a/gfx/wr/webrender/src/tile_cache/mod.rs b/gfx/wr/webrender/src/tile_cache/mod.rs
+index 5205194..ab273f9 100644
+--- a/gfx/wr/webrender/src/tile_cache/mod.rs
++++ b/gfx/wr/webrender/src/tile_cache/mod.rs
+@@ -1539,6 +1539,7 @@ impl TileCacheInstance {
+         clip_store: &ClipStore,
+         composite_state: &CompositeState,
+         color_depth: Option<ColorDepth>,
++        is_video_hole: bool,
+     ) -> Result<CompositorSurfaceKind, SurfacePromotionFailure> {
+         use SurfacePromotionFailure::*;
+ 
+@@ -1553,8 +1554,9 @@ impl TileCacheInstance {
+                 }
+ 
+                 // If a complex clip is being applied to this primitive, it can't be
+-                // promoted directly to a compositor surface.
+-                if prim_clip_chain.needs_mask {
++                // promoted directly to a compositor surface. A video hole is, without
++                // the mask: rounded corners get square, but in a tile it would be black.
++                if prim_clip_chain.needs_mask && !is_video_hole {
+                     let mut is_supported_rounded_rect = false;
+                     if let CompositorKind::Layer { .. } = composite_state.compositor_kind {
+                         if prim_clip_chain.clips_range.count == 1 && self.compositor_clip.is_none() {
+@@ -1663,7 +1665,7 @@ impl TileCacheInstance {
+             return result;
+         }
+ 
+-        if surface_kind != CompositorSurfaceKind::Underlay {
++        if surface_kind != CompositorSurfaceKind::Underlay && !is_video_hole {
+             if self.slice_flags.contains(SliceFlags::IS_ATOMIC) {
+                 return Err(SliceAtomic);
+             }
+@@ -1910,8 +1912,12 @@ impl TileCacheInstance {
+ 
+         let mut compositor_clip_index = None;
+ 
++        // A video hole is clipped to the mask's rect only, see can_promote_to_surface().
++        let is_video_hole = resource_cache.get_image_properties(api_keys[0])
++            .map_or(false, |properties| properties.descriptor.is_video_hole());
++
+         if surface_kind == CompositorSurfaceKind::Overlay &&
+-            prim_clip_chain.needs_mask {
++            prim_clip_chain.needs_mask && !is_video_hole {
+             assert!(prim_clip_chain.clips_range.count == 1);
+             assert!(self.compositor_clip.is_none());
+ 
+@@ -2356,8 +2362,11 @@ impl TileCacheInstance {
+                 // details. We'll leave the `is_opaque` code branches here, but disabled, as
+                 // in future we will want to support this case correctly.
+                 let mut is_opaque = false;
++                let mut is_video_hole = false;
+ 
+                 if let Some(image_properties) = resource_cache.get_image_properties(image_data.key) {
++                    is_video_hole = image_properties.descriptor.is_video_hole();
++
+                     // For an image to be a possible opaque backdrop, it must:
+                     // - Have a valid, opaque image descriptor
+                     // - Not use tiling (since they can fail to draw)
+@@ -2395,7 +2404,8 @@ impl TileCacheInstance {
+                                                           data_stores,
+                                                           clip_store,
+                                                           composite_state,
+-                                                          None);
++                                                          None,
++                                                          is_video_hole);
+                     }
+ 
+                     // Native OS compositors (DC and CA, at least) support premultiplied alpha
+@@ -2488,7 +2498,8 @@ impl TileCacheInstance {
+                                                     data_stores,
+                                                     clip_store,
+                                                     composite_state,
+-                                                    Some(prim_data.kind.color_depth));
++                                                    Some(prim_data.kind.color_depth),
++                                                    false);
+                         if promotion_result.is_ok() {
+                             break;
+                         }
+diff --git a/gfx/wr/webrender_api/src/image.rs b/gfx/wr/webrender_api/src/image.rs
+index d09c70a..44535e1 100644
+--- a/gfx/wr/webrender_api/src/image.rs
++++ b/gfx/wr/webrender_api/src/image.rs
+@@ -273,6 +273,9 @@ bitflags! {
+         ///
+         /// See https://github.com/servo/webrender/pull/2555/
+         const ALLOW_MIPMAPS = 2;
++        /// A transparent hole for a video on a hardware plane below the window. It
++        /// only works as a compositor surface, never drawn into a tile.
++        const IS_VIDEO_HOLE = 4;
+     }
+ }
+ 
+@@ -334,6 +337,11 @@ impl ImageDescriptor {
+         )
+     }
+ 
++    /// Returns true if this is a hole for a video below the window
++    pub fn is_video_hole(&self) -> bool {
++        self.flags.contains(ImageDescriptorFlags::IS_VIDEO_HOLE)
++    }
++
+     /// Returns true if this descriptor is opaque
+     pub fn is_opaque(&self) -> bool {
+         self.flags.contains(ImageDescriptorFlags::IS_OPAQUE)

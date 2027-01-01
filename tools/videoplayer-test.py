@@ -185,6 +185,25 @@ def case_silent(pl, c):
     check(c, "video without sound runs", v.pos and v.pos[-1] > 500_000, v.pos)
 
 
+def case_exact_seek(pl, c):
+    """a seek starts at a keyframe, here 5 s before its target: that must not take 5 s, or show times before the target"""
+    for sound in True, False:
+        v = Video(pl) if sound else Video(pl, rate=0, channels=0)
+        v.send(SEEK, struct.pack("=q", 65_000_000), t=60_000_000)
+        v.send(PLAY)
+        for i in range(210):
+            v.send(VIDEO, b"\0\0\0\1" + bytes([0x65 if i == 0 else 0x41]) * 3000, 60_000_000 + i * 1000000 // 30)
+            if sound and i >= 150:
+                v.send(AUDIO, bytes(6400), 60_000_000 + i * 1000000 // 30)
+        v.until(READY)
+        v.play_for(1.5)
+        kind = "with" if sound else "without"
+        check(c, f"{kind} sound: no time before the target", v.pos and min(v.pos) >= 65_000_000, v.pos)
+        check(c, f"{kind} sound: runs on soon", v.pos and 65_500_000 < v.pos[-1] < 66_500_000, v.pos)
+        v.s.close()
+        time.sleep(0.3)
+
+
 def case_early_seek(pl, c):
     v = Video(pl)
     v.send(SEEK, t=30_000_000)
@@ -272,6 +291,10 @@ def case_busy(pl, c):
 def case_refused(pl, c):
     f = Video(pl, size=(3840, 2160)).until(FAILED)
     check(c, "4K is refused", f and "1920" in f[1], f)
+    f = Video(pl, size=(1080, 1920))
+    f.samples(0, 1)
+    check(c, "an upright video is accepted", f.until(ACCEPTED))
+    f.s.close()
     s = socket.socket(socket.AF_UNIX)
     s.connect(pl.path)
     s.sendall(b"GET / HTTP/1.1\r\n\r\n")
@@ -280,7 +303,7 @@ def case_refused(pl, c):
     check(c, "still there", pl.p.poll() is None and Video(pl, size=(0, 0)).until(FAILED))
 
 
-CASES = [("ok", case_play), ("ok", case_silent), ("ok", case_early_seek), ("ok", case_two), ("hang", case_hang),
+CASES = [("ok", case_play), ("ok", case_silent), ("ok", case_early_seek), ("ok", case_exact_seek), ("ok", case_two), ("hang", case_hang),
          ("noload", failing("refused to load")), ("noready", failing("did not get ready")), ("refuse", failing("refuses the video")),
          ("error", failing("mock error")), ("noload", case_gone), ("busy", case_busy), ("ok", case_refused)]
 if not ARM:

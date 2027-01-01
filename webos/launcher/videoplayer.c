@@ -124,7 +124,7 @@ static struct item *queue, **queue_end = &queue;
 static size_t queued;
 static int want_seek; /* seeks not done yet; only the last one counts, but each gets its answer */
 static bool want_play, want_quit, got_eos, volume_changed;
-static int64_t seek_us;
+static int64_t seek_us, seek_target_us;
 static uint32_t volume = 100;
 static struct wv_open stream;
 
@@ -134,8 +134,21 @@ static volatile bool loaded, load_busy, failed;
 static char fail_text[200];
 static int end_code = END_FAILED;
 static volatile sig_atomic_t taken;
-/* media time = player time + base: the player's clock starts at 0, also after a flush */
-static volatile int64_t base_us, fed_us, shown_us = -1;
+/* The player's clock starts at 0, also after a flush. A seek starts at a keyframe, often seconds before its target: the
+ * video between them gets LEAD times close together, so the player rushes through it. From the target on, media time and
+ * the player's clock run alike. */
+static volatile int64_t base_us, target_us, lead_us, fed_us, shown_us = -1;
+#define LEAD_STEP 20000 /* one buffer of silence */
+#define LEAD_MAX 500000
+static void start_at(int64_t start, int64_t target) {
+  int64_t gap = target > start ? target - start : 0, lead = (gap / 10 + LEAD_STEP - 1) / LEAD_STEP * LEAD_STEP;
+  base_us = start, target_us = start + gap, lead_us = gap ? (lead < LEAD_MAX ? lead : LEAD_MAX) : 0;
+  if (gap && !lead_us) lead_us = LEAD_STEP;
+}
+static int64_t player_time(int64_t t) {
+  if (t >= target_us) return t - target_us + lead_us;
+  return t > base_us ? (t - base_us) * lead_us / (target_us - base_us) : 0;
+}
 static volatile long long shown_ms; /* when shown_us last moved */
 static volatile bool settling;      /* after a flush: positions of the old place may still arrive */
 
@@ -155,6 +168,9 @@ static void send_msg(uint32_t type, int64_t time_us, const char *text) {
   pthread_mutex_lock(&send_lock);
   if (send(sock, &m, sizeof m, MSG_NOSIGNAL) == sizeof m && text) (void)!send(sock, text, m.size, MSG_NOSIGNAL);
   pthread_mutex_unlock(&send_lock);
+}
+static bool size_ok(uint32_t w, uint32_t h) { /* 1920x1080, also upright */
+  return w && h && (w > h ? w : h) <= 1920 && (w > h ? h : w) <= 1088;
 }
 static void fail(const char *why) {
   if (failed) return;
@@ -210,8 +226,9 @@ static void on_event(int type, long long num, const char *str) { /* LG's thread 
       int64_t t = num / 1000;
       if (settling && t > 1500000) return;
       settling = false;
-      if (base_us + t != shown_us) shown_ms = now_ms();
-      shown_us = base_us + t;
+      t = target_us + (t > lead_us ? t - lead_us : 0);
+      if (t != shown_us) shown_ms = now_ms();
+      shown_us = t;
       send_msg(WV_POSITION, shown_us, NULL);
       break;
     }
@@ -264,8 +281,9 @@ static bool player_load(void) {
            "\"bufferingCtrInfo\":{\"bufferMaxLevel\":0,\"bufferMinLevel\":0,\"preBufferByte\":0,"
            "\"qBufferLevelAudio\":0,\"qBufferLevelVideo\":0,\"srcBufferLevelAudio\":{\"minimum\":1,\"maximum\":1048576},"
            "\"srcBufferLevelVideo\":{\"minimum\":1,\"maximum\":8388608}}},\"needAudio\":false,\"queryPosition\":false,"
-           "\"adaptiveStreaming\":{\"audioOnly\":false,\"maxWidth\":1920,\"maxHeight\":1080,\"maxFrameRate\":60}}}]}",
-           app_id, stream.channels == 1 ? "mono" : "stereo", (stream.rate ? stream.rate : 48000) / 1000.0);
+           "\"adaptiveStreaming\":{\"audioOnly\":false,\"maxWidth\":%d,\"maxHeight\":%d,\"maxFrameRate\":60}}}]}",
+           app_id, stream.channels == 1 ? "mono" : "stereo", (stream.rate ? stream.rate : 48000) / 1000.0,
+           stream.height > stream.width ? 1080 : 1920, stream.height > stream.width ? 1920 : 1080);
   return smp.load(api, msg, on_event);
 }
 /* Load blocks for up to 20 s when the decoder is not free; the TV may still be taking it from another app */
@@ -288,10 +306,9 @@ static bool player_open(void) {
 }
 
 enum { TAKEN, FULL, REFUSED };
-static int feed(bool video, const void *p, unsigned n, int64_t time_us) {
+static int feed(bool video, const void *p, unsigned n, int64_t t) { /* t: player's time */
   char json[160];
   void *slot[8] = {0}; /* std::string: {char *p; size_t n; char local[16]}; p points at local for short text */
-  int64_t t = time_us - base_us;
   int r;
   snprintf(json, sizeof json, "{\"bufferAddr\":\"%p\",\"bufferSize\":%u,\"pts\":%lld,\"esData\":%d}", p, n,
            (long long)(t > 0 ? t : 0) * 1000, video ? 1 : 2);
@@ -302,11 +319,11 @@ static int feed(bool video, const void *p, unsigned n, int64_t time_us) {
   if (s && s != (char *)slot + sizeof(void *) + sizeof(size_t)) free(s);
   return r;
 }
-static int64_t silence_us; /* a video without sound: silence fed up to here */
+static int64_t silence_us; /* silence fed up to here (player's time): for a video without sound, and before a seek's target */
 static int feed_silence(int64_t until_us) {
   static const short zero[960 * 2]; /* 20 ms */
   int r = TAKEN;
-  while (silence_us <= until_us && (r = feed(false, zero, sizeof zero, silence_us)) == TAKEN) silence_us += 20000;
+  while (silence_us < until_us && (r = feed(false, zero, sizeof zero, silence_us)) == TAKEN) silence_us += LEAD_STEP;
   return r == FULL ? FULL : TAKEN;
 }
 
@@ -350,7 +367,7 @@ static void *worker(void *unused) {
     }
     int seek = want_seek; /* how many */
     bool play = want_play, vol = volume_changed;
-    int64_t to = seek_us;
+    int64_t to = seek_us, target = seek_target_us;
     uint32_t v = volume;
     if (seek && it) free(it), it = NULL; /* from before the seek */
     /* a flush before the load is complete is not tested on a TV: the seek waits, with the samples behind it. Before the
@@ -381,8 +398,9 @@ static void *worker(void *unused) {
     if (loaded && vol) set_volume(v);
     if (seek) {
       settling = fed_any;
-      base_us = to;
-      fed_us = silence_us = to;
+      start_at(to, target);
+      fed_us = target_us;
+      silence_us = 0;
       shown_us = -1;
       shown_ms = now_ms();
       if (fed_any && !smp.flush(api)) LOG("flush refused");
@@ -409,8 +427,10 @@ static void *worker(void *unused) {
       it = NULL;
     } else if (it) {
       bool video = it->type == WV_VIDEO;
-      int res = feed(video, it->data, it->size, it->time_us);
-      if (res == TAKEN && video && !stream.rate) feed_silence(it->time_us + 100000);
+      int64_t t = player_time(it->time_us);
+      int res = feed_silence(lead_us); /* LG's player needs sound from 0 on */
+      if (res == TAKEN) res = feed(video, it->data, it->size, t);
+      if (res == TAKEN && video && !stream.rate) feed_silence(t + 120000);
       if (res == FULL) {
         usleep(5000);
         continue;
@@ -484,9 +504,10 @@ static void session(int fd) {
   }
   LOG("video %ux%u, %u.%03u fps, sound %u Hz, %u channels", stream.width, stream.height, stream.fps_milli / 1000,
       stream.fps_milli % 1000, stream.rate, stream.channels);
-  base_us = fed_us = silence_us = m.time_us;
+  start_at(m.time_us, m.time_us);
+  fed_us = m.time_us;
   if (stream.rate && (stream.channels < 1 || stream.channels > 2)) missing = "only mono and stereo sound";
-  else if (!stream.width || !stream.height || stream.width > 1920 || stream.height > 1088) missing = "only up to 1920x1080";
+  else if (!size_ok(stream.width, stream.height)) missing = "only up to 1920x1080";
   else missing = load_libraries(), no_player = missing != NULL;
   if (!missing) send_msg(WV_ACCEPTED, 0, NULL);
   if (missing || pthread_create(&th, NULL, worker, NULL)) {
@@ -505,7 +526,7 @@ static void session(int fd) {
         uint32_t size[2];
         if (m.size != sizeof size) break;
         memcpy(size, it->data, sizeof size);
-        if (!size[0] || !size[1] || size[0] > 1920 || size[1] > 1088) {
+        if (!size_ok(size[0], size[1])) {
           fail("only up to 1920x1080");
           break;
         }
@@ -526,7 +547,8 @@ static void session(int fd) {
       case WV_PLAY: want_play = true; break;
       case WV_PAUSE: want_play = false; break;
       case WV_SEEK:
-        want_seek++, seek_us = m.time_us, got_eos = false;
+        want_seek++, seek_us = seek_target_us = m.time_us, got_eos = false;
+        if (m.size == sizeof seek_target_us) memcpy(&seek_target_us, it->data, sizeof seek_target_us);
         drop_queue();
         break;
       case WV_VOLUME:
