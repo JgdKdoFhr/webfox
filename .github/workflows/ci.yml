@@ -20,6 +20,8 @@ jobs:
         run: python3 -m py_compile $(git ls-files '*.py')
       - name: screen saver answers (launcher code against a fake LG library)
         run: tools/screensaver-test.py launcher
+      - name: hardware video player (launcher code against a fake LG player)
+        run: tools/videoplayer-test.py
       - name: yaml syntax (workflows, issue forms)
         run: |
           python3 -c 'import yaml' 2>/dev/null || sudo apt-get -qq install python3-yaml >/dev/null

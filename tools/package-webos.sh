@@ -275,11 +275,12 @@ app.support.vendor="webfox $VER"
 EOF
 
 echo "== launcher"
-# (it only needs libc, and LG's libhelpers.so.2 at run time if the TV has it: screensaver.c; the rpath tells Homebrew Channel's checker where the bundled libraries are)
+# (it only needs libc, and LG's libraries at run time if the TV has them: screensaver.c, videoplayer.c; the rpath tells Homebrew Channel's checker where the bundled libraries are)
 "$WEBOS_SDK/bin/$WEBOS_TRIPLE-gcc" -O2 -Wall -Wno-format-truncation -march=armv7-a -mfloat-abi=softfp -mfpu=neon \
   -DWEBFOX_VERSION="\"$VER\"" -DWEBFOX_COMMIT="\"$COMMIT\"" -DFIREFOX_ESR_VERSION="\"$ESR\"" \
   -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../lib' \
-  -o "$A/bin/webfox" "$FXW_ROOT/webos/launcher/webfox.c" "$FXW_ROOT/webos/launcher/screensaver.c" -ldl
+  -o "$A/bin/webfox" "$FXW_ROOT/webos/launcher/webfox.c" "$FXW_ROOT/webos/launcher/screensaver.c" \
+  "$FXW_ROOT/webos/launcher/videoplayer.c" -lpthread -ldl
 
 echo "== libraries"
 IM=$SYSROOT/usr/lib/gtk-3.0/3.0.0/immodules/libim-webos.so
