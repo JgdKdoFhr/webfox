@@ -5,7 +5,7 @@
 #   <app>/firefox/       Firefox (./mach package staging dir) + webos/chrome: defaults/pref/autoconfig.js, webfox.cfg,
 #                        webfox/WebfoxMemoryGuard.sys.mjs (tab limiter, memory watchdog, blank new tab, WebGL menu item)
 #                        webfox/WebfoxRemote.sys.mjs + WebfoxSpatialNav{Child,Parent}.sys.mjs (the remote's Back and
-#                        arrow keys)
+#                        arrow keys), webfox/WebfoxTvMode.sys.mjs (YouTube's TV interface)
 #   <app>/lib/           GTK stack + everything else the TV lacks (tools/bundle-libs.py), IM module
 #   <app>/share/         GSettings schemas, the webfox GTK theme (share/themes/webfox)
 #   <app>/etc/           gtk-3.0/settings.ini (selects the webfox GTK theme)
@@ -251,13 +251,14 @@ mkdir -p "$A/firefox/webfox" "$A/firefox/defaults/pref"
 cp "$FXW_ROOT/webos/chrome/WebfoxMemoryGuard.sys.mjs" "$FXW_ROOT/webos/chrome/WebfoxRemote.sys.mjs" \
    "$FXW_ROOT/webos/chrome/WebfoxSpatialNavChild.sys.mjs" "$FXW_ROOT/webos/chrome/WebfoxSpatialNavParent.sys.mjs" \
    "$FXW_ROOT/webos/chrome/WebfoxScreenSaver.sys.mjs" \
+   "$FXW_ROOT/webos/chrome/WebfoxTvMode.sys.mjs" \
    "$A/firefox/webfox/"
 cp "$FXW_ROOT/webos/chrome/webfox.cfg" "$A/firefox/webfox.cfg"
 cp "$FXW_ROOT/webos/chrome/webfox-ui.css" "$A/firefox/webfox/webfox-ui.css"
 cp "$FXW_ROOT/webos/chrome/autoconfig.js" "$A/firefox/defaults/pref/autoconfig.js"
 # fingerprint of the chrome code: the launcher purges Firefox's startup caches once when it changes (#43)
 (cd "$FXW_ROOT/webos/chrome" && cat WebfoxMemoryGuard.sys.mjs WebfoxRemote.sys.mjs WebfoxSpatialNavChild.sys.mjs \
-   WebfoxSpatialNavParent.sys.mjs WebfoxScreenSaver.sys.mjs webfox.cfg autoconfig.js webfox-ui.css) | sha256sum | cut -c1-16 \
+   WebfoxSpatialNavParent.sys.mjs WebfoxScreenSaver.sys.mjs WebfoxTvMode.sys.mjs webfox.cfg autoconfig.js webfox-ui.css) | sha256sum | cut -c1-16 \
   > "$A/firefox/webfox/chrome.stamp"
 
 # webfox version for the About dialog, about:support and Settings; the application name, ID, version and user agent

@@ -21,6 +21,12 @@ pref("webfox.tabs.audioGraceMs", 30000);       // tab stays loaded this long aft
 // No screen saver while a video plays (WebfoxScreenSaver.sys.mjs, webos/launcher/screensaver.c)
 pref("webfox.screensaver.offDuringVideo", true);
 
+// TV mode (WebfoxTvMode.sys.mjs): YouTube's interface for TVs. Off: the normal website. The user agent is LG's for
+// webOS TV 22; YouTube serves the TV interface only to TVs.
+pref("webfox.tv.enabled", true);
+pref("webfox.tv.hosts", "www.youtube.com");
+pref("webfox.tv.userAgent", "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager");
+
 // New tab page, read once at startup: "about:blank" = no privileged about: process; "" = Firefox's about:newtab
 pref("webfox.newtab.url", "about:blank");
 
