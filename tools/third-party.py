@@ -100,7 +100,7 @@ def notice(rows, commit):
         out += [f"{c['name']} {c['version']}",
                 f"  License: {c['license']} ({', '.join(c['texts'])})",
                 f"  Files:   {', '.join(c['files']) or 'compiled into other files'}",
-                f"  Source:  {src}{'' if c['built'] or c['source'].startswith('repo:') else ' (toolchain)'}"]
+                f"  Source:  {src}{'' if c['built'] or c['check'] == '-' else ' (toolchain)'}"]
         if c["patched"]:
             out.append(f"  Changes: {tree}/patches/{c['name']}")
         out.append("")

@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "screensaver.h"
+#include "videoplayer.h"
 
 /* exists while a video plays; /tmp is RAM on the TV */
 #define VIDEO_FLAG "/tmp/webfox.video"
@@ -252,6 +253,10 @@ int main(int argc, char **argv) {
   for (int i = 0; i < a; i++) logmsg("argv[%d] = %s", i, args[i]);
   setenv("WEBFOX_VIDEO_FLAG", VIDEO_FLAG, 1);
   pid_t saver = screensaver_start(appid, VIDEO_FLAG);
+  /* hardware video (#47): Firefox uses it only with media.webos.hwvideo.enabled */
+  snprintf(p, sizeof p, "%s/video.sock", home);
+  pid_t player = videoplayer_start(appid, p);
+  if (player > 0) setenv("WEBFOX_VIDEO_SOCKET", p, 1);
   /* run Firefox as a child so that its end (exit code / signal) shows up in the log */
   pid_t pid = fork();
   if (pid == 0) {
@@ -267,6 +272,7 @@ int main(int argc, char **argv) {
   while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
   }
   if (saver > 0) kill(saver, SIGKILL);
+  if (player > 0) kill(player, SIGKILL);
   unlink(VIDEO_FLAG);
   if (WIFEXITED(status))
     logmsg("firefox exited with code %d", WEXITSTATUS(status));

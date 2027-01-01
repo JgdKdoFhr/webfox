@@ -31,3 +31,4 @@ zlib	1.4	Zlib	zlib=1.4	libz.so.1	zlib.txt	https://www.zlib.net/fossils/zlib-1.4.
 pcre2	10.49	BSD-3-Clause WITH PCRE2-exception	libpcre2-8=10.49	libpcre2-8.so.0	pcre2.txt	https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2
 LG webOS window protocols	webOS OSE	Apache-2.0	-	-	lg-protocols-apache-2.0.txt	repo:patches/gtk
 LG text input protocol	webOS OSE	MIT-style (Intel, LG)	-	-	lg-text-protocol.txt	repo:webos/im-module/text.xml
+WebOS-Chromium (player calls in the launcher)	2026-12-29	BSD-3-Clause	-	-	webos-chromium.txt	https://github.com/sarahahzub/WebOS-Chromium
