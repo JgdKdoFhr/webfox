@@ -6,9 +6,32 @@ name: firefox-webos-hosted
 #
 # Two jobs: the GTK stack needs Debian sid (newer wayland-scanner, as in webos-deps.yml) and runs in that container;
 # Firefox needs the runner's disk, which only a job without a container can free.
-# A run takes about 1 h 15 min (#67). The release workflow calls this one for tags.
+# A run takes about 15 min with a filled sccache cache (#69), about 1 h 20 min or more without (release tags, a new
+# Firefox version). The release workflow calls this one for tags.
 on:
-  workflow_dispatch:  # test builds: gh workflow run firefox-webos-hosted.yml --ref develop
+  push:   # every change to the package gets a build, without anybody starting it (#90)
+    # work branches by name: not main (releases are built from the tag) and not renovate/*. A push needs write access,
+    # so forks never start this.
+    branches: [develop, 'feat/**', 'fix/**', 'ci/**']
+    paths:
+      - webos/**
+      - patches/**
+      - mozconfigs/**
+      - branding/**
+      - deps/**
+      - tools/build.sh
+      - tools/build-webos-deps.sh
+      - tools/package-webos.sh
+      - tools/bundle-libs.py
+      - tools/third-party.py
+      - tools/firefox-source.sh
+      - tools/bootstrap-mozbuild.sh
+      - tools/setup.sh
+      - tools/setup-cross.sh
+      - licenses/**
+      - .envrc
+      - .github/workflows/firefox-webos-hosted.yml
+  workflow_dispatch:  # by hand: gh workflow run firefox-webos-hosted.yml --ref develop
   workflow_call:      # release.yml
 
 permissions:

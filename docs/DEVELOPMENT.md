@@ -45,7 +45,7 @@ page, the once-a-day tasks and a second start, from Firefox's own network log (d
 CI also runs `tools/check-features-doc.sh` (everything switched off is in docs/FEATURES.md) and
 `tools/check-patches.sh` (patch series apply, generated patches are current). `tools/beta-ipk.sh` prepares a
 tester IPK from a CI build (docs/MAINTAINING.md). The full TV build runs in `firefox-webos-hosted` on GitHub's
-runners, for release tags or started by hand (docs/MAINTAINING.md, "Changes").
+runners, by itself for every change to the package (docs/MAINTAINING.md, "Changes").
 
 ## Three ways to test
 
