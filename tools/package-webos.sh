@@ -250,6 +250,7 @@ echo "== chrome code (tab limiter, memory watchdog, blank new tab, WebGL menu it
 mkdir -p "$A/firefox/webfox" "$A/firefox/defaults/pref"
 cp "$FXW_ROOT/webos/chrome/WebfoxMemoryGuard.sys.mjs" "$FXW_ROOT/webos/chrome/WebfoxRemote.sys.mjs" \
    "$FXW_ROOT/webos/chrome/WebfoxSpatialNavChild.sys.mjs" "$FXW_ROOT/webos/chrome/WebfoxSpatialNavParent.sys.mjs" \
+   "$FXW_ROOT/webos/chrome/WebfoxScreenSaver.sys.mjs" \
    "$FXW_ROOT/webos/chrome/WebfoxTvMode.sys.mjs" \
    "$A/firefox/webfox/"
 cp "$FXW_ROOT/webos/chrome/webfox.cfg" "$A/firefox/webfox.cfg"
@@ -257,7 +258,7 @@ cp "$FXW_ROOT/webos/chrome/webfox-ui.css" "$A/firefox/webfox/webfox-ui.css"
 cp "$FXW_ROOT/webos/chrome/autoconfig.js" "$A/firefox/defaults/pref/autoconfig.js"
 # fingerprint of the chrome code: the launcher purges Firefox's startup caches once when it changes (#43)
 (cd "$FXW_ROOT/webos/chrome" && cat WebfoxMemoryGuard.sys.mjs WebfoxRemote.sys.mjs WebfoxSpatialNavChild.sys.mjs \
-   WebfoxSpatialNavParent.sys.mjs WebfoxTvMode.sys.mjs webfox.cfg autoconfig.js webfox-ui.css) | sha256sum | cut -c1-16 \
+   WebfoxSpatialNavParent.sys.mjs WebfoxScreenSaver.sys.mjs WebfoxTvMode.sys.mjs webfox.cfg autoconfig.js webfox-ui.css) | sha256sum | cut -c1-16 \
   > "$A/firefox/webfox/chrome.stamp"
 
 # webfox version for the About dialog, about:support and Settings; the application name, ID, version and user agent
@@ -274,11 +275,11 @@ app.support.vendor="webfox $VER"
 EOF
 
 echo "== launcher"
-# (it only needs libc; the rpath tells Homebrew Channel's checker where the bundled libraries are)
+# (it only needs libc, and LG's libhelpers.so.2 at run time if the TV has it: screensaver.c; the rpath tells Homebrew Channel's checker where the bundled libraries are)
 "$WEBOS_SDK/bin/$WEBOS_TRIPLE-gcc" -O2 -Wall -Wno-format-truncation -march=armv7-a -mfloat-abi=softfp -mfpu=neon \
   -DWEBFOX_VERSION="\"$VER\"" -DWEBFOX_COMMIT="\"$COMMIT\"" -DFIREFOX_ESR_VERSION="\"$ESR\"" \
   -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/../lib' \
-  -o "$A/bin/webfox" "$FXW_ROOT/webos/launcher/webfox.c"
+  -o "$A/bin/webfox" "$FXW_ROOT/webos/launcher/webfox.c" "$FXW_ROOT/webos/launcher/screensaver.c" -ldl
 
 echo "== libraries"
 IM=$SYSROOT/usr/lib/gtk-3.0/3.0.0/immodules/libim-webos.so

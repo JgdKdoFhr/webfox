@@ -78,8 +78,11 @@ typos.
 - One pull request at a time for changes that build on each other: a pull request based on another open one conflicts
   as soon as the first is squash-merged.
 
-A full build starts only for a release tag, or by hand to test on a TV:
-`gh workflow run firefox-webos-hosted.yml --ref develop` (about 1 h 15 min).
+GitHub builds the TV package by itself: on every push to `develop` and to branches named `feat/…`, `fix/…` or `ci/…`
+that changes something in the package or its build (the list is in `firefox-webos-hosted.yml`), and for release tags. A
+newer push to the same branch replaces the running build. With a filled cache it takes about 15 minutes. By hand, for
+example for another branch: `gh workflow run firefox-webos-hosted.yml --ref <branch>`. `tools/beta-ipk.sh <commit>`
+fetches and checks the package.
 
 **Caches:** CI may reuse finished parts for pull requests and test builds (the GTK libraries, keyed by everything they
 are built from; compiled Firefox objects through sccache). Builds for release tags compile everything from scratch, so that nothing stale ends up in a

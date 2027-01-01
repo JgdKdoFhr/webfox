@@ -36,6 +36,8 @@ build that has them installed (IPK, or `defaults/pref/autoconfig.js`, `webfox.cf
 `tools/im-test.sh` checks the on-screen keyboard module (`webos/im-module`) against a fake compositor; it needs no
 display and no TV, only the webOS sysroot and Firefox's build sysroot.
 
+`tools/screensaver-test.py launcher` tests the part that answers the TV's screen saver against a fake LG library (needs
+only gcc); `firefox` tests over Marionette which videos count.
 `tools/remote-test.py` checks the remote's keys (`webos/chrome/WebfoxRemote.sys.mjs`, `WebfoxSpatialNav*.sys.mjs`)
 in a running build the same way: `back` (menus, dialogs, separate windows, history, exit hint), `arrows` (links and
 fields on a test page) and `toolbar` (page, toolbar and tabs); start a fresh browser for each. The keys are sent as
@@ -47,7 +49,7 @@ page, the once-a-day tasks and a second start, from Firefox's own network log (d
 CI also runs `tools/check-features-doc.sh` (everything switched off is in docs/FEATURES.md) and
 `tools/check-patches.sh` (patch series apply, generated patches are current). `tools/beta-ipk.sh` prepares a
 tester IPK from a CI build (docs/MAINTAINING.md). The full TV build runs in `firefox-webos-hosted` on GitHub's
-runners, for release tags or started by hand (docs/MAINTAINING.md, "Changes").
+runners, by itself for every change to the package (docs/MAINTAINING.md, "Changes").
 
 ## Three ways to test
 

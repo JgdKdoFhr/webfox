@@ -8,6 +8,8 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 ### Added
 
+- The TV's screen saver stays off while a video with sound or a live stream plays in the visible tab. On other pages it
+  starts as before, which protects OLED screens (#50).
 - YouTube opens in its interface for TVs, made for the remote. "YouTube for TV" in the menu switches between it and the
   normal website (#49).
 
