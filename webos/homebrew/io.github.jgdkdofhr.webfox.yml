@@ -30,5 +30,11 @@ description: |
 requirements:
   webosRelease: '>=4.10'
 screenshots:
+  - url: https://raw.githubusercontent.com/JgdKdoFhr/webfox/main/docs/images/webfox-wikipedia.png
+    caption: Wikipedia with several tabs open
+  - url: https://raw.githubusercontent.com/JgdKdoFhr/webfox/main/docs/images/webfox-reader.png
+    caption: Reader view
+  - url: https://raw.githubusercontent.com/JgdKdoFhr/webfox/main/docs/images/webfox-ublock.png
+    caption: uBlock Origin and its filter lists
   - url: https://raw.githubusercontent.com/JgdKdoFhr/webfox/main/docs/images/webfox-tv.png
     caption: uBlock Origin on addons.mozilla.org, on an LG OLED C9
