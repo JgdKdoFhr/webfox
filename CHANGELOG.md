@@ -17,12 +17,15 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 - With little free memory, the memory guard switched back and forth between its two warning levels and cleaned up more
   often than intended, which could make the page stutter (#83).
+- The troubleshooting page (about:support) stayed empty (#99).
 
 ### Changed
 
 - Groundwork for hardware video (#47): the launcher can play H.264 on LG's player, Firefox can send it videos, and the
   page has a hole where the picture shows. Several videos share the TV's one decoder: the one started last plays (#60).
   Off for now, as it is not finished (`media.webos.hwvideo.enabled`).
+- Mozilla's lists for features that webfox switches off (AI prompts, experiments, translations) are not stored or kept
+  up to date any more (#56).
 - The package has the information Homebrew Channel needs to list webfox; it is not listed there yet (#87).
 
 ## [0.3.0] - 2026-12-30

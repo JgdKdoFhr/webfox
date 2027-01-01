@@ -165,6 +165,9 @@ pref("app.shield.optoutstudies.enabled", false);
 pref("nimbus.rollouts.enabled", false);
 // Firefox Labs alone keeps Nimbus (experiments) running; off, Nimbus evaluates nothing (#25, Firefox patch 0017)
 pref("nimbus.labs.enabled", false);
+// Mozilla's lists for switched-off features (AI, experiments, translations, Firefox Home): not kept up to date (#56, Firefox
+// patch "services/settings: a pref to skip collections"). Security, tracking-protection and search lists have to stay.
+pref("services.settings.skipped_collections", "ai-window-prompts,nimbus-desktop-experiments,nimbus-secure-experiments,normandy-recipes-capabilities,translations-models,translations-models-v2,translations-wasm,newtab-wallpapers-v2,sites-classification");
 pref("browser.discovery.enabled", false);
 pref("extensions.htmlaboutaddons.recommendations.enabled", false);
 pref("extensions.getAddons.cache.enabled", false);

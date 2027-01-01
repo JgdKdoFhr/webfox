@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 20:44:30 +0100
+Subject: [PATCH] services/settings: a pref to skip collections of switched-off
+ features
+
+Remote Settings keeps every collection up to date that has a dump or local data,
+also those of features that are off, such as AI prompts and Mozilla's
+experiments. services.settings.skipped_collections (comma-separated) leaves
+collections out of the daily poll and the import of the startup bundle. A
+feature that asks for its collection still gets it.
+
+diff --git a/services/settings/remote-settings.sys.mjs b/services/settings/remote-settings.sys.mjs
+index b180cfc..c576f92 100644
+--- a/services/settings/remote-settings.sys.mjs
++++ b/services/settings/remote-settings.sys.mjs
+@@ -73,6 +73,17 @@ XPCOMUtils.defineLazyPreferenceGetter(
+   true
+ );
+ 
++// Comma-separated collections that are not kept up to date, for features that are
++// switched off. A feature that asks for its collection still gets it.
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "gPrefSkippedCollections",
++  PREF_SETTINGS_BRANCH + "skipped_collections",
++  "",
++  null,
++  value => new Set(value.split(",").map(name => name.trim()))
++);
++
+ /**
+  * cacheProxy returns an object Proxy that will memoize properties of the target.
+  *
+@@ -286,6 +297,10 @@ function remoteSettingsFunction() {
+         const collection = changeset.metadata.id;
+         const identifier = `${bucket}/${collection}`;
+ 
++        if (lazy.gPrefSkippedCollections.has(collection)) {
++          continue;
++        }
++
+         if (pulled.includes(identifier)) {
+           // The startup bundles contain both main and preview changesets.
+           // Importing both increases complexity down the line, and brings no value.
+@@ -531,6 +546,9 @@ function remoteSettingsFunction() {
+     let firstError;
+     for (const change of changes) {
+       const { bucket, collection, last_modified } = change;
++      if (lazy.gPrefSkippedCollections.has(collection)) {
++        continue;
++      }
+ 
+       const client = await _client(bucket, collection);
+       if (!client) {
