@@ -36,6 +36,8 @@ build that has them installed (IPK, or `defaults/pref/autoconfig.js`, `webfox.cf
 `tools/im-test.sh` checks the on-screen keyboard module (`webos/im-module`) against a fake compositor; it needs no
 display and no TV, only the webOS sysroot and Firefox's build sysroot.
 
+`tools/screensaver-test.py launcher` tests the part that answers the TV's screen saver against a fake LG library (needs
+only gcc); `firefox` tests over Marionette which videos count.
 `tools/remote-test.py` checks the remote's keys (`webos/chrome/WebfoxRemote.sys.mjs`, `WebfoxSpatialNav*.sys.mjs`)
 in a running build the same way: `back` (menus, dialogs, separate windows, history, exit hint), `arrows` (links and
 fields on a test page) and `toolbar` (page, toolbar and tabs); start a fresh browser for each. The keys are sent as

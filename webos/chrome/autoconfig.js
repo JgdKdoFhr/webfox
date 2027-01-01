@@ -18,6 +18,9 @@ pref("webfox.tabs.vetoBackoffMs", 60000);
 pref("webfox.tabs.flushTimeoutMs", 3000);
 pref("webfox.tabs.audioGraceMs", 30000);       // tab stays loaded this long after its audio stopped
 
+// No screen saver while a video plays (WebfoxScreenSaver.sys.mjs, webos/launcher/screensaver.c)
+pref("webfox.screensaver.offDuringVideo", true);
+
 // New tab page, read once at startup: "about:blank" = no privileged about: process; "" = Firefox's about:newtab
 pref("webfox.newtab.url", "about:blank");
 
