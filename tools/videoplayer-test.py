@@ -151,14 +151,18 @@ def case_play(pl, c):
         pl.place(0, i, 640, 360)
         time.sleep(0.005)
     v.play_for(0.5)
-    pl.place(0, 0, 1920, 2000)   # nonsense is ignored
-    v.play_for(0.3)
+    for rect in (-320, -180, 640, 360), (1600, 900, 640, 360), (2000, 0, 640, 360), (0, -355, 640, 360), (5, 5, 0, 0):
+        pl.place(*rect)
+        v.play_for(0.3)
     v.s.close()
     check(c, "session ends", pl.wait(lambda: "video ended" in pl.text()))
     log = pl.text()
     places = [line for line in log.splitlines() if line.startswith("mock place")]
     check(c, "volume reaches the player", "mock volume 30" in log)
     check(c, "scrolling: few places, the last one counts", len(places) < 14 and places[-1] == "mock place 0,59 640x360", places)
+    parts = [line for line in log.splitlines() if line.startswith("mock part")]
+    check(c, "partly off the screen: that part of the video; outside: nothing",
+          parts == ["mock part 960,540 960x540 at 0,0 320x180", "mock part 0,0 960x540 at 1600,900 320x180"], parts)
     check(c, "player unloaded", "mock unload" in log)
     w = Video(pl)
     w.samples(0, 1)

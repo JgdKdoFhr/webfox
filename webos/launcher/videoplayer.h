@@ -32,7 +32,8 @@ struct wv_open {
   uint32_t rate, channels;           /* of the PCM; rate 0: a video without sound */
 };
 /* Where the picture goes, in window pixels (1920x1080). Firefox's main process knows that, for each frame it draws. It
- * writes the newest place into the file `<socket>.place`; the player reads it from there. */
+ * writes the newest place into the file `<socket>.place`; the player reads it from there. Parts
+ * of it may be off the screen. */
 struct wv_rect {
   int32_t x, y, w, h;
 };

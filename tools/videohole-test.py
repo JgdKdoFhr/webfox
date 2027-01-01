@@ -170,6 +170,17 @@ def test(tmp, keep):
         im, want = shot("2-scrolled"), (ox + 200, oy + 50, 840, 480)
         check("scrolled: hole and place follow", hole(im) == want == placed(), (hole(im), placed(), want))
 
+        m.js("scrollTo(0, 250)", "content")
+        shot("2-partly")
+        part = [line for line in player.text().splitlines() if line.startswith("mock part")]
+        check("scrolled partly off the screen: under the toolbar, all of it still fits", not part and placed() == (ox + 200, oy - 100, 840, 480), (part, placed()))
+        m.js("const b = document.querySelector('#box').style; b.left = '-210px'; scrollTo(0, 0)", "content")
+        im = shot("2-left")   # the bar covers the lowest 60 pixels
+        part = [line for line in player.text().splitlines() if line.startswith("mock part")]
+        check("a quarter off the left edge: the rest of the video", part and part[-1] == f"mock part 140,0 420x320 at 0,{oy + 150} 630x480"
+              and hole(im) == (0, oy + 150, 630, 420), (part, hole(im)))
+        m.js("document.querySelector('#box').style.left = '200px'", "content")
+
         full = "const d = arguments[arguments.length - 1]; document.querySelector('%s').requestFullscreen().then(() => d('ok'), e => d(String(e)));"
         check("full screen with the page's controls", m.js(full % "#box", "content", asynchronous=True) == "ok")
         m.js("const b = document.querySelector('#box'); b.was = b.style.cssText; b.style.cssText = 'background:#000'", "content")

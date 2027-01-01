@@ -63,6 +63,8 @@ static struct {
   int (*vdata)(long, const char *, long *), (*adata)(long, const char *, long *);
   int (*state)(long, int, int, long *);
   int (*window)(long, long, long, long, long, bool, long *);
+  /* part of the video (in its pixels) -> place on the screen */
+  int (*custom)(long, long, long, long, long, long, long, long, long, bool, long *);
   void (*destroy)(long);
 } acb;
 enum { ACB_FOREGROUND = 1, ACB_UNLOADED = 0, ACB_LOADED = 1, ACB_PLAYING = 2, ACB_PAUSED = 3 };
@@ -94,6 +96,7 @@ static const char *load_libraries(void) { /* NULL, or what is missing */
   A(acb.vdata, "setMediaVideoData");
   A(acb.destroy, "destroy");
   *(void **)&acb.adata = dlsym(a, "AcbAPI_setMediaAudioData");
+  *(void **)&acb.custom = dlsym(a, "AcbAPI_setCustomDisplayWindow");
   return NULL;
 }
 
@@ -164,19 +167,28 @@ static void on_acb(long id, long task, long ev, long app, long play, const char 
 }
 static void place(void) {
   static struct wv_rect placed;
-  struct wv_rect r;
+  struct wv_rect r, v;
   static long long sent;
   long task = 0;
   if (place_busy && now_ms() - sent < 300) return;
   if (pread(place_file, &r, sizeof r, 0) != sizeof r || !memcmp(&r, &placed, sizeof r)) return;
-  /* LG refuses places outside the screen */
-  if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.w > 1920 - r.x || r.h > 1080 - r.y) return;
+  if (r.w <= 0 || r.h <= 0 || r.w > 32767 || r.h > 32767 || abs(r.x) > 32767 || abs(r.y) > 32767) return;
+  /* LG refuses places outside the screen: show only the part that is on it */
+  v.x = r.x > 0 ? r.x : 0;
+  v.y = r.y > 0 ? r.y : 0;
+  v.w = (r.x + r.w < 1920 ? r.x + r.w : 1920) - v.x;
+  v.h = (r.y + r.h < 1080 ? r.y + r.h : 1080) - v.y;
+  bool part = memcmp(&r, &v, sizeof r) != 0;
+  long sx = (long)(v.x - r.x) * (long)stream.width / r.w, sw = (long)v.w * (long)stream.width / r.w;
+  long sy = (long)(v.y - r.y) * (long)stream.height / r.h, sh = (long)v.h * (long)stream.height / r.h;
+  if (v.w <= 0 || v.h <= 0 || (part && (!acb.custom || sw < 16 || sh < 16))) return; /* (nearly) nothing to see */
   placed = r;
   sent = now_ms();
   place_task = -1; /* the answer may come before the call returns */
   place_busy = true;
-  if (acb.window(acb_id, r.x, r.y, r.w, r.h, r.x == 0 && r.y == 0 && r.w == 1920 && r.h == 1080, &task) != 1)
-    place_busy = false;
+  int ok = part ? acb.custom(acb_id, sx, sy, sw, sh, v.x, v.y, v.w, v.h, false, &task)
+                : acb.window(acb_id, r.x, r.y, r.w, r.h, r.w == 1920 && r.h == 1080, &task);
+  if (ok != 1) place_busy = false;
   place_task = task;
 }
 

@@ -113,6 +113,13 @@ int AcbAPI_setDisplayWindow(long i, long x, long y, long w, long h, bool full, l
   M("place %ld,%ld %ldx%ld", x, y, w, h);
   *t = ++task; pthread_create(&th, nullptr, answer, (void *)task); return 1;
 }
+int AcbAPI_setCustomDisplayWindow(long i, long sx, long sy, long sw, long sh, long x, long y, long w, long h, bool full, long *t) {
+  static long task = 1000; pthread_t th;
+  if (i != 7 || !t || full || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1920 || y + h > 1080) die("custom display window: place");
+  if (sx < 0 || sy < 0 || sw <= 0 || sh <= 0 || sx + sw > 1920 || sy + sh > 1080) die("custom display window: part of the video");
+  M("part %ld,%ld %ldx%ld at %ld,%ld %ldx%ld", sx, sy, sw, sh, x, y, w, h);
+  *t = ++task; pthread_create(&th, nullptr, answer, (void *)task); return 1;
+}
 int AcbAPI_setMediaVideoData(long i, const char *p) { return i == 7 && p; }
 void AcbAPI_destroy(long i) { if (i != 7) die("destroy"); }
 }
