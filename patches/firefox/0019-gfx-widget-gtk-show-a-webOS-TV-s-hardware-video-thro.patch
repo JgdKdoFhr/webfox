@@ -1,0 +1,540 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:04:09 +0100
+Subject: [PATCH] gfx, widget/gtk: show a webOS TV's hardware video through a
+ hole in the window
+
+The TV's player shows its picture on a plane below the window. Its decoder now
+returns one small transparent picture, marked TextureFlags::VIDEO_HOLE, in a
+format without alpha: the software compositor gives a video a layer of its own
+and copies opaque layers, so the window gets transparent there, while
+everything painted above the video stays.
+
+For each frame, the compositor reports the hole's place in window pixels
+(CompositorWidget::SetVideoHole()). The GTK widget leaves it out of the opaque
+region and writes it to the file from which the launcher's player reads it.
+
+diff --git a/dom/media/platforms/webos/WebOSDecoderModule.cpp b/dom/media/platforms/webos/WebOSDecoderModule.cpp
+index 1b32dd5..d9c5551 100644
+--- a/dom/media/platforms/webos/WebOSDecoderModule.cpp
++++ b/dom/media/platforms/webos/WebOSDecoderModule.cpp
+@@ -12,19 +12,19 @@
+ #include "PDMFactory.h"
+ #include "VideoUtils.h"
+ #include "WebOSPlayer.h"
++#include "mozilla/gfx/2D.h"
+ 
+ namespace mozilla {
+ 
+-// The picture is on the TV's video plane. Gecko still wants a frame for each
+-// sample; all of them share one small black image.
++// The picture is on the TV's video plane, below the window. Gecko still wants a
++// frame for each sample; all of them share one small image that is a hole.
+ class WebOSVideoDecoder final : public MediaDataDecoder {
+  public:
+   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(WebOSVideoDecoder, final)
+ 
+   WebOSVideoDecoder(WebOSPlayer* aPlayer, const CreateDecoderParams& aParams)
+       : mPlayer(aPlayer),
+-        mInfo(aParams.VideoConfig()),
+-        mContainer(aParams.mImageContainer) {}
++        mInfo(aParams.VideoConfig()) {}
+ 
+   RefPtr<InitPromise> Init() override {
+     return InitPromise::CreateAndResolve(TrackInfo::kVideoTrack, __func__);
+@@ -71,43 +71,32 @@ class WebOSVideoDecoder final : public MediaDataDecoder {
+  private:
+   ~WebOSVideoDecoder() = default;
+ 
++  // Zeros, in a format without alpha: the compositor copies it into the window
++  // instead of blending it, which leaves a hole.
+   bool CreateImage() {
+-    if (!mContainer) {
++    const gfx::IntSize size(16, 16);
++    RefPtr<gfx::DataSourceSurface> surface =
++        gfx::Factory::CreateDataSourceSurface(size,
++                                              gfx::SurfaceFormat::B8G8R8X8);
++    if (!surface) {
+       return false;
+     }
+-    constexpr uint32_t kSize = 16;
+-    uint8_t luma[kSize * kSize];
+-    uint8_t chroma[kSize * kSize / 4];
+-    memset(luma, 16, sizeof luma);
+-    memset(chroma, 128, sizeof chroma);
+-    VideoData::YCbCrBuffer buffer;
+-    for (int i = 0; i < 3; i++) {
+-      const uint32_t size = i ? kSize / 2 : kSize;
+-      buffer.mPlanes[i].mData = i ? chroma : luma;
+-      buffer.mPlanes[i].mStride = size;
+-      buffer.mPlanes[i].mWidth = size;
+-      buffer.mPlanes[i].mHeight = size;
+-      buffer.mPlanes[i].mSkip = 0;
+-    }
+-    buffer.mChromaSubsampling = gfx::ChromaSubsampling::HALF_WIDTH_AND_HEIGHT;
+-    buffer.mYUVColorSpace = gfx::YUVColorSpace::BT709;
+-    buffer.mColorPrimaries = gfx::ColorSpace2::BT709;
+-    VideoInfo info(kSize, kSize);
+-    auto result = VideoData::CreateAndCopyData(
+-        info, mContainer, 0, media::TimeUnit::Zero(), media::TimeUnit::Zero(),
+-        buffer, true, media::TimeUnit::Zero(),
+-        gfx::IntRect(0, 0, kSize, kSize), nullptr);
+-    if (result.isErr()) {
+-      return false;
++    {
++      gfx::DataSourceSurface::ScopedMap map(surface,
++                                            gfx::DataSourceSurface::WRITE);
++      if (!map.IsMapped()) {
++        return false;
++      }
++      memset(map.GetData(), 0, size_t(map.GetStride()) * size.height);
+     }
+-    RefPtr<VideoData> data = result.unwrap();
+-    mImage = data->mImage;
+-    return !!mImage;
++    auto image = MakeRefPtr<layers::SourceSurfaceImage>(size, surface);
++    image->SetTextureFlags(layers::TextureFlags::VIDEO_HOLE);
++    mImage = std::move(image);
++    return true;
+   }
+ 
+   const RefPtr<WebOSPlayer> mPlayer;
+   const VideoInfo mInfo;
+-  const RefPtr<layers::ImageContainer> mContainer;
+   RefPtr<layers::Image> mImage;
+ };
+ 
+diff --git a/dom/media/platforms/webos/WebOSPlayer.cpp b/dom/media/platforms/webos/WebOSPlayer.cpp
+index 4a4271f..60ff080 100644
+--- a/dom/media/platforms/webos/WebOSPlayer.cpp
++++ b/dom/media/platforms/webos/WebOSPlayer.cpp
+@@ -15,6 +15,7 @@
+ #include "MP4Decoder.h"
+ #include "mozilla/StaticMutex.h"
+ #include "mozilla/StaticPrefs_media.h"
++#include "mozilla/gfx/gfxVars.h"
+ #include "nsThreadUtils.h"
+ #include "prenv.h"
+ 
+@@ -40,7 +41,6 @@ enum : uint32_t {
+   WV_PLAY,
+   WV_PAUSE,
+   WV_SEEK,
+-  WV_PLACE,
+   WV_VOLUME,
+   WV_EOS,
+   WV_READY = 101,
+@@ -66,8 +66,10 @@ static std::map<uint64_t, WebOSPlayer*>& Players() {
+ 
+ /* static */
+ bool WebOSPlayer::IsEnabled() {
++  // Only the software compositor can show the picture (VIDEO_HOLE).
+   return StaticPrefs::media_webos_hwvideo_enabled() &&
+-         PR_GetEnv("WEBFOX_VIDEO_SOCKET");
++         PR_GetEnv("WEBFOX_VIDEO_SOCKET") &&
++         gfx::gfxVars::UseSoftwareWebRender();
+ }
+ 
+ /* static */
+diff --git a/dom/media/platforms/webos/moz.build b/dom/media/platforms/webos/moz.build
+index 772707a..933fbd4 100644
+--- a/dom/media/platforms/webos/moz.build
++++ b/dom/media/platforms/webos/moz.build
+@@ -12,4 +12,6 @@ UNIFIED_SOURCES += [
+     "WebOSPlayer.cpp",
+ ]
+ 
++include("/ipc/chromium/chromium-config.mozbuild")
++
+ FINAL_LIBRARY = "xul"
+diff --git a/gfx/layers/CompositorTypes.h b/gfx/layers/CompositorTypes.h
+index 4893453..c5d9de4 100644
+--- a/gfx/layers/CompositorTypes.h
++++ b/gfx/layers/CompositorTypes.h
+@@ -98,9 +98,12 @@ enum class TextureFlags : uint32_t {
+   WAIT_FOR_REMOTE_TEXTURE_OWNER = 1 << 24,
+   // Buffer is allocated by buffer provider like Canvas2D
+   ALLOC_BY_BUFFER_PROVIDER = 1 << 25,
++  // Fully transparent, but drawn as opaque: a hole in the window, for a video
++  // that a webOS TV shows on a plane below it. The widget is told where it is.
++  VIDEO_HOLE = 1 << 26,
+ 
+   // OR union of all valid bits
+-  ALL_BITS = (1 << 26) - 1,
++  ALL_BITS = (1 << 27) - 1,
+   // the default flags
+   DEFAULT = NO_FLAGS
+ };
+diff --git a/gfx/layers/composite/TextureHost.cpp b/gfx/layers/composite/TextureHost.cpp
+index dc2bac4..8605fee 100644
+--- a/gfx/layers/composite/TextureHost.cpp
++++ b/gfx/layers/composite/TextureHost.cpp
+@@ -525,8 +525,12 @@ void BufferTextureHost::CreateRenderTexture(
+     texture = MakeRefPtr<wr::RenderExternalTextureHost>(GetBuffer(),
+                                                         GetBufferDescriptor());
+   } else {
+-    texture = MakeRefPtr<wr::RenderBufferTextureHost>(GetBuffer(),
+-                                                      GetBufferDescriptor());
++    auto buffer = MakeRefPtr<wr::RenderBufferTextureHost>(
++        GetBuffer(), GetBufferDescriptor());
++    if (mFlags & TextureFlags::VIDEO_HOLE) {
++      buffer->SetIsVideoHole();
++    }
++    texture = std::move(buffer);
+   }
+ 
+   if (auto* shmemTextureHost = AsShmemTextureHost()) {
+diff --git a/gfx/webrender_bindings/RenderCompositor.cpp b/gfx/webrender_bindings/RenderCompositor.cpp
+index e1c9861..c60282d 100644
+--- a/gfx/webrender_bindings/RenderCompositor.cpp
++++ b/gfx/webrender_bindings/RenderCompositor.cpp
+@@ -135,6 +135,15 @@ void wr_compositor_attach_external_image(void* aCompositor,
+   compositor->AttachExternalImage(aId, aExternalImage);
+ }
+ 
++void wr_compositor_set_video_hole(void* aCompositor, wr::DeviceIntRect aRect,
++                                  wr::DeviceIntRect aVisible) {
++  auto toRect = [](const wr::DeviceIntRect& aR) {
++    return LayoutDeviceIntRect(aR.min.x, aR.min.y, aR.width(), aR.height());
++  };
++  static_cast<RenderCompositor*>(aCompositor)
++      ->SetVideoHole(toRect(aRect), toRect(aVisible));
++}
++
+ void wr_compositor_start_compositing(void* aCompositor, wr::ColorF aClearColor,
+                                      const wr::DeviceIntRect* aDirtyRects,
+                                      size_t aNumDirtyRects,
+diff --git a/gfx/webrender_bindings/RenderCompositor.h b/gfx/webrender_bindings/RenderCompositor.h
+index b731ca4..b0a449e 100644
+--- a/gfx/webrender_bindings/RenderCompositor.h
++++ b/gfx/webrender_bindings/RenderCompositor.h
+@@ -171,6 +171,9 @@ class RenderCompositor {
+                           wr::ImageRendering aImageRendering,
+                           wr::DeviceIntRect aRoundedClipRect,
+                           wr::ClipRadius aClipRadius) {}
++  // Called before StartCompositing(): see TextureFlags::VIDEO_HOLE.
++  virtual void SetVideoHole(const LayoutDeviceIntRect& aRect,
++                            const LayoutDeviceIntRect& aVisible) {}
+   // Called in the middle of a frame after all surfaces have been added but
+   // before tiles are updated to signal that early compositing can start
+   virtual void StartCompositing(wr::ColorF aClearColor,
+diff --git a/gfx/webrender_bindings/RenderCompositorSWGL.h b/gfx/webrender_bindings/RenderCompositorSWGL.h
+index 7567edb..fb23aaf 100644
+--- a/gfx/webrender_bindings/RenderCompositorSWGL.h
++++ b/gfx/webrender_bindings/RenderCompositorSWGL.h
+@@ -29,6 +29,10 @@ class RenderCompositorSWGL : public RenderCompositor {
+   void CancelFrame() override;
+   RenderedFrameId EndFrame(const nsTArray<DeviceIntRect>& aDirtyRects) final;
+ 
++  void SetVideoHole(const LayoutDeviceIntRect& aRect,
++                    const LayoutDeviceIntRect& aVisible) override {
++    mWidget->SetVideoHole(aRect, aVisible);
++  }
+   void StartCompositing(wr::ColorF aClearColor,
+                         const wr::DeviceIntRect* aDirtyRects,
+                         size_t aNumDirtyRects,
+diff --git a/gfx/webrender_bindings/RenderTextureHostSWGL.cpp b/gfx/webrender_bindings/RenderTextureHostSWGL.cpp
+index 8c5a4e8..58c97fc 100644
+--- a/gfx/webrender_bindings/RenderTextureHostSWGL.cpp
++++ b/gfx/webrender_bindings/RenderTextureHostSWGL.cpp
+@@ -201,6 +201,7 @@ bool RenderTextureHostSWGL::LockSWGLCompositeSurface(
+   }
+   aInfo->size.width = mPlanes[0].mSize.width;
+   aInfo->size.height = mPlanes[0].mSize.height;
++  aInfo->is_video_hole = mIsVideoHole;
+   return true;
+ }
+ 
+diff --git a/gfx/webrender_bindings/RenderTextureHostSWGL.h b/gfx/webrender_bindings/RenderTextureHostSWGL.h
+index e2804b3..9d58eb3 100644
+--- a/gfx/webrender_bindings/RenderTextureHostSWGL.h
++++ b/gfx/webrender_bindings/RenderTextureHostSWGL.h
+@@ -55,6 +55,9 @@ class RenderTextureHostSWGL : public RenderTextureHost {
+ 
+   void UnlockSWGLCompositeSurface() override;
+ 
++  // See TextureFlags::VIDEO_HOLE.
++  void SetIsVideoHole() { mIsVideoHole = true; }
++
+   size_t BytesFromPlanes() {
+     NS_ASSERTION(mPlanes.size(), "Can't compute bytes without any planes");
+     size_t bytes = 0;
+@@ -67,6 +70,7 @@ class RenderTextureHostSWGL : public RenderTextureHost {
+  protected:
+   bool mLockedSWGL = false;
+   bool mLockedSWGLCompositeSurface = false;
++  bool mIsVideoHole = false;
+ 
+   bool HasLockedSWGL() const {
+     return mLockedSWGL || mLockedSWGLCompositeSurface;
+diff --git a/gfx/webrender_bindings/src/bindings.rs b/gfx/webrender_bindings/src/bindings.rs
+index ad304bd..9823647 100644
+--- a/gfx/webrender_bindings/src/bindings.rs
++++ b/gfx/webrender_bindings/src/bindings.rs
+@@ -1321,6 +1321,7 @@ extern "C" {
+         rounded_clip_rect: DeviceIntRect,
+         rounded_clip_radii: ClipRadius,
+     );
++    fn wr_compositor_set_video_hole(compositor: *mut c_void, rect: DeviceIntRect, visible: DeviceIntRect);
+     fn wr_compositor_start_compositing(
+         compositor: *mut c_void,
+         clear_color: ColorF,
+@@ -1910,6 +1911,9 @@ impl MappableCompositor for WrCompositor {
+     fn unlock_composite_surface(&mut self, _device: &mut Device, ctx: *mut c_void, external_image_id: ExternalImageId) {
+         unsafe { wr_swgl_unlock_composite_surface(ctx, external_image_id) }
+     }
++    fn set_video_hole(&mut self, rect: DeviceIntRect, visible: DeviceIntRect) {
++        unsafe { wr_compositor_set_video_hole(self.0, rect, visible) }
++    }
+ }
+ 
+ pub struct WrPartialPresentCompositor(*mut c_void);
+diff --git a/gfx/wr/webrender/src/composite.rs b/gfx/wr/webrender/src/composite.rs
+index a69214f..c685878 100644
+--- a/gfx/wr/webrender/src/composite.rs
++++ b/gfx/wr/webrender/src/composite.rs
+@@ -1725,6 +1725,8 @@ pub struct SWGLCompositeSurfaceInfo {
+     pub color_depth: ColorDepth,
+     /// The actual source surface size before transformation.
+     pub size: DeviceIntSize,
++    /// A transparent hole for a video on a hardware plane below the window.
++    pub is_video_hole: bool,
+ }
+ 
+ /// A Compositor variant that supports mapping tiles into CPU memory.
+@@ -1753,6 +1755,10 @@ pub trait MappableCompositor: Compositor {
+         composite_info: *mut SWGLCompositeSurfaceInfo,
+     ) -> bool;
+     fn unlock_composite_surface(&mut self, device: &mut Device, ctx: *mut c_void, external_image_id: ExternalImageId);
++
++    /// Called for each frame: where the topmost video hole is, and the part of it that is not clipped.
++    /// Both are empty if there is none.
++    fn set_video_hole(&mut self, _rect: DeviceIntRect, _visible: DeviceIntRect) {}
+ }
+ 
+ /// Defines an interface to a non-native (application-level) Compositor which handles
+diff --git a/gfx/wr/webrender/src/compositor/sw_compositor.rs b/gfx/wr/webrender/src/compositor/sw_compositor.rs
+index 60a82f4..13fe54a 100644
+--- a/gfx/wr/webrender/src/compositor/sw_compositor.rs
++++ b/gfx/wr/webrender/src/compositor/sw_compositor.rs
+@@ -1515,6 +1515,7 @@ impl SwCompositor {
+                     color_space: YuvRangedColorSpace::GbrIdentity,
+                     color_depth: ColorDepth::Color8,
+                     size: DeviceIntSize::zero(),
++                    is_video_hole: false,
+                 };
+                 if self.compositor.lock_composite_surface(device, self.gl.into(), external_image, &mut info) {
+                     tile.valid_rect = DeviceIntRect::from_size(info.size);
+@@ -1526,6 +1527,26 @@ impl SwCompositor {
+         }
+     }
+ 
++    /// The device rect of the topmost video hole in this frame, and the visible part of it.
++    fn find_video_hole(&self) -> (DeviceIntRect, DeviceIntRect) {
++        for (id, transform, clip_rect, _) in self.frame_surfaces.iter().rev() {
++            let surface = match self.surfaces.get(id) {
++                Some(surface) => surface,
++                None => continue,
++            };
++            let is_hole = surface.external_image
++                .and_then(|image| self.composite_surfaces.get(&image))
++                .map_or(false, |info| info.is_video_hole);
++            if is_hole {
++                let rect: DeviceIntRect = transform.map_rect(&surface.local_bounds().to_f32()).round().to_i32();
++                if let Some(visible) = rect.intersection(clip_rect) {
++                    return (rect, visible);
++                }
++            }
++        }
++        (DeviceIntRect::zero(), DeviceIntRect::zero())
++    }
++
+     /// Look for any attached external images that have been locked and then unlock them.
+     fn unlock_composite_surfaces(&mut self, device: &mut Device) {
+         for &external_image in self.composite_surfaces.keys() {
+@@ -1935,6 +1956,9 @@ impl Compositor for SwCompositor {
+             }
+         }
+ 
++        let (hole, visible) = self.find_video_hole();
++        self.compositor.set_video_hole(hole, visible);
++
+         self.compositor.start_compositing(device, clear_color, dirty_rects, &opaque_rects);
+ 
+         if let Some(dirty_rect) = dirty_rects
+diff --git a/widget/CompositorWidget.h b/widget/CompositorWidget.h
+index a303bd0..afed460 100644
+--- a/widget/CompositorWidget.h
++++ b/widget/CompositorWidget.h
+@@ -156,6 +156,14 @@ class CompositorWidget {
+    */
+   virtual LayoutDeviceIntRegion GetTransparentRegion();
+ 
++  /**
++   * Called for each frame: where the page has a hole for a video below the
++   * window (TextureFlags::VIDEO_HOLE), and the part of it that is not clipped.
++   * Both are empty if there is none.
++   */
++  virtual void SetVideoHole(const LayoutDeviceIntRect& aRect,
++                            const LayoutDeviceIntRect& aVisible) {}
++
+   /**
+    * Called when shutting down the LayerManager to clean-up any cached
+    * resources.
+diff --git a/widget/gtk/GtkCompositorWidget.cpp b/widget/gtk/GtkCompositorWidget.cpp
+index 250241c..4e72439 100644
+--- a/widget/gtk/GtkCompositorWidget.cpp
++++ b/widget/gtk/GtkCompositorWidget.cpp
+@@ -4,10 +4,15 @@
+ 
+ #include "GtkCompositorWidget.h"
+ 
++#include <fcntl.h>
++#include <unistd.h>
++
+ #include "mozilla/gfx/gfxVars.h"
+ #include "mozilla/WidgetUtilsGtk.h"
+ #include "mozilla/widget/PlatformWidgetTypes.h"
++#include "nsPrintfCString.h"
+ #include "nsWindow.h"
++#include "prenv.h"
+ 
+ #ifdef MOZ_X11
+ #  include "mozilla/X11Util.h"
+@@ -142,6 +147,34 @@ LayoutDeviceIntRegion GtkCompositorWidget::GetTransparentRegion() {
+   return fullRegion;
+ }
+ 
++// The launcher's video player reads the newest rect from this file (webfox:
++// webos/launcher/videoplayer.h), so drawing never waits for the TV.
++static void PlaceVideo(const LayoutDeviceIntRect& aRect) {
++  static const int sFile = [] {
++    const char* socket = PR_GetEnv("WEBFOX_VIDEO_SOCKET");
++    return socket ? open(nsPrintfCString("%s.place", socket).get(),
++                         O_WRONLY | O_CLOEXEC | O_NOFOLLOW)
++                  : -1;
++  }();
++  const int32_t rect[4] = {aRect.x, aRect.y, aRect.width, aRect.height};
++  if (sFile >= 0 && pwrite(sFile, rect, sizeof rect, 0) != sizeof rect) {
++    NS_WARNING("could not place the video");
++  }
++}
++
++void GtkCompositorWidget::SetVideoHole(const LayoutDeviceIntRect& aRect,
++                                       const LayoutDeviceIntRect& aVisible) {
++  if (!aRect.IsEmpty() && !mVideoHole.IsEqualEdges(aRect)) {
++    LOG("GtkCompositorWidget::SetVideoHole [%p] [%d,%d] -> [%d x %d]",
++        (void*)mWidget.get(), aRect.x, aRect.y, aRect.width, aRect.height);
++    PlaceVideo(aRect);
++  }
++  mVideoHole = aRect;
++  if (mWidget) {
++    mWidget->SetVideoHole(aVisible);
++  }
++}
++
+ #ifdef MOZ_WAYLAND
+ mozilla::layers::NativeLayerRoot* GtkCompositorWidget::GetNativeLayerRoot() {
+   if (!mNativeLayerRoot && gfx::gfxVars::UseWebRenderCompositor() &&
+diff --git a/widget/gtk/GtkCompositorWidget.h b/widget/gtk/GtkCompositorWidget.h
+index 2fe6669..419b720 100644
+--- a/widget/gtk/GtkCompositorWidget.h
++++ b/widget/gtk/GtkCompositorWidget.h
+@@ -69,6 +69,8 @@ class GtkCompositorWidget : public CompositorWidget,
+   EGLNativeWindowType GetEGLNativeWindow();
+ 
+   LayoutDeviceIntRegion GetTransparentRegion() override;
++  void SetVideoHole(const LayoutDeviceIntRect& aRect,
++                    const LayoutDeviceIntRect& aVisible) override;
+ 
+   // Suspend rendering of this remote widget and clear all resources.
+   // Can be used when underlying window is hidden/unmapped.
+@@ -114,6 +116,9 @@ class GtkCompositorWidget : public CompositorWidget,
+   // of the two.
+   DataMutex<LayoutDeviceIntSize> mClientSize;
+ 
++  // Render thread only.
++  LayoutDeviceIntRect mVideoHole;
++
+   // Holds rendering resources
+   WindowSurfaceProvider mProvider;
+ 
+diff --git a/widget/gtk/nsWindow.cpp b/widget/gtk/nsWindow.cpp
+index 6c0ca1e..18d13f5 100644
+--- a/widget/gtk/nsWindow.cpp
++++ b/widget/gtk/nsWindow.cpp
+@@ -5034,7 +5034,22 @@ void nsWindow::SetDBusMenuBar(
+ 
+ LayoutDeviceIntRegion nsWindow::GetOpaqueRegion() const {
+   AutoReadLock r(mOpaqueRegionLock);
+-  return mOpaqueRegion;
++  LayoutDeviceIntRegion region = mOpaqueRegion;
++  region.SubOut(mVideoHole);
++  return region;
++}
++
++void nsWindow::SetVideoHole(const LayoutDeviceIntRect& aHole) {
++  {
++    AutoWriteLock w(mOpaqueRegionLock);
++    if (mVideoHole.IsEqualEdges(aHole)) {
++      return;
++    }
++    mVideoHole = aHole;
++  }
++  NS_DispatchToMainThread(
++      NewRunnableMethod("nsWindow::SetVideoHole", this,
++                        &nsWindow::UpdateOpaqueRegionInternal));
+ }
+ 
+ void nsWindow::UpdateOpaqueRegion(const LayoutDeviceIntRegion& aRegion) {
+@@ -5062,9 +5077,9 @@ void nsWindow::UpdateOpaqueRegionInternal() {
+   }
+ 
+   {
+-    AutoReadLock lock(mOpaqueRegionLock);
++    const LayoutDeviceIntRegion opaqueRegion = GetOpaqueRegion();
+     cairo_region_t* region = nullptr;
+-    if (!mOpaqueRegion.IsEmpty()) {
++    if (!opaqueRegion.IsEmpty()) {
+       // NOTE(emilio): The opaque region is relative to our mContainer /
+       // mGdkWindow / inner window, but we're setting it on the top level
+       // GdkWindow / mShell.
+@@ -5078,7 +5093,7 @@ void nsWindow::UpdateOpaqueRegionInternal() {
+ 
+       const auto clientRegion =
+           LayoutDeviceIntRect(LayoutDeviceIntPoint(), GetClientSize());
+-      for (auto iter = mOpaqueRegion.RectIter(); !iter.Done(); iter.Next()) {
++      for (auto iter = opaqueRegion.RectIter(); !iter.Done(); iter.Next()) {
+         auto thisRect = iter.Get().Intersect(clientRegion);
+         if (thisRect.IsEmpty()) {
+           continue;
+@@ -5102,7 +5117,7 @@ void nsWindow::UpdateOpaqueRegionInternal() {
+ 
+ #ifdef MOZ_WAYLAND
+     if (GdkIsWaylandDisplay()) {
+-      mSurface->SetOpaqueRegion(mOpaqueRegion.ToUnknownRegion());
++      mSurface->SetOpaqueRegion(opaqueRegion.ToUnknownRegion());
+     }
+ #endif
+   }
+diff --git a/widget/gtk/nsWindow.h b/widget/gtk/nsWindow.h
+index 18df350..7ca50f2 100644
+--- a/widget/gtk/nsWindow.h
++++ b/widget/gtk/nsWindow.h
+@@ -324,6 +324,8 @@ class nsWindow : public nsIWidget {
+     return GetOpaqueRegion();
+   }
+   LayoutDeviceIntRegion GetOpaqueRegion() const;
++  // The hole is never part of the opaque region. Any thread.
++  void SetVideoHole(const LayoutDeviceIntRect& aHole);
+ 
+   // Exports a handle to the window, see `gdk_wayland_window_export_handle`.
+   using ExportHandlePromise =
+@@ -917,6 +919,7 @@ class nsWindow : public nsIWidget {
+   // If monitor is removed minimize the window.
+   mozilla::Maybe<int> mKioskMonitor;
+   LayoutDeviceIntRegion mOpaqueRegion MOZ_GUARDED_BY(mOpaqueRegionLock);
++  LayoutDeviceIntRect mVideoHole MOZ_GUARDED_BY(mOpaqueRegionLock);
+   mutable mozilla::RWLock mOpaqueRegionLock{"nsWindow::mOpaqueRegion"};
+ };
+ 

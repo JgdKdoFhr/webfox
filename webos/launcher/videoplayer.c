@@ -19,6 +19,7 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -36,6 +37,7 @@
 #define LOG(...) (fprintf(stderr, "[webfox-video] " __VA_ARGS__), fputc('\n', stderr))
 
 static const char *app_id;
+static int place_file = -1;
 
 static long long now_ms(void) {
   struct timespec t;
@@ -111,7 +113,6 @@ static size_t queued;
 static bool want_play, want_seek, want_quit, got_eos, volume_changed;
 static int64_t seek_us;
 static uint32_t volume = 100;
-static struct wv_rect want_place = {0, 0, 1920, 1080};
 static struct wv_open stream;
 
 static void *api; /* LG's player object */
@@ -161,11 +162,15 @@ static void on_acb(long id, long task, long ev, long app, long play, const char 
   if (ev < 0 && errors++ < 3) LOG("ACB error %ld: %.200s", ev, reply ? reply : "");
   if (task == place_task || place_task == -1) place_busy = false;
 }
-static void place(struct wv_rect r) {
+static void place(void) {
   static struct wv_rect placed;
+  struct wv_rect r;
   static long long sent;
   long task = 0;
-  if ((place_busy && now_ms() - sent < 300) || !memcmp(&r, &placed, sizeof r)) return;
+  if (place_busy && now_ms() - sent < 300) return;
+  if (pread(place_file, &r, sizeof r, 0) != sizeof r || !memcmp(&r, &placed, sizeof r)) return;
+  /* LG refuses places outside the screen */
+  if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.w > 1920 - r.x || r.h > 1080 - r.y) return;
   placed = r;
   sent = now_ms();
   place_task = -1; /* the answer may come before the call returns */
@@ -320,7 +325,6 @@ static void *worker(void *unused) {
     }
     bool seek = want_seek, play = want_play, vol = volume_changed;
     int64_t to = seek_us;
-    struct wv_rect r = want_place;
     uint32_t v = volume;
     if (seek && it) free(it), it = NULL; /* from before the seek */
     /* a flush before the load is complete is not tested on a TV: the seek waits, with the samples behind it. Before the
@@ -366,7 +370,7 @@ static void *worker(void *unused) {
       playing = play;
       shown_ms = now_ms();
     }
-    place(r);
+    place();
 
     if (wait) {
       usleep(5000);
@@ -469,13 +473,6 @@ static void session(int fd) {
         want_seek = true, seek_us = m.time_us, got_eos = false;
         drop_queue();
         break;
-      case WV_PLACE:
-        if (m.size == sizeof want_place) {
-          struct wv_rect r;
-          memcpy(&r, it->data, sizeof r);
-          if (r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= 1920 && r.y + r.h <= 1080) want_place = r;
-        }
-        break;
       case WV_VOLUME:
         if (m.size == 4) memcpy(&volume, it->data, 4), volume = volume > 100 ? 100 : volume, volume_changed = true;
         break;
@@ -554,10 +551,16 @@ static void server(const char *path) {
 }
 
 pid_t videoplayer_start(const char *appid, const char *socket_path) {
+  static const struct wv_rect screen = {0, 0, 1920, 1080};
+  char file[sizeof ((struct sockaddr_un *)0)->sun_path + 8];
   pid_t pid;
   if (appid[strspn(appid, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_")]) return -1;
   if (strlen(socket_path) >= sizeof ((struct sockaddr_un *)0)->sun_path) return -1;
   unlink(socket_path); /* of the last run */
+  snprintf(file, sizeof file, "%s.place", socket_path);
+  unlink(file);
+  place_file = open(file, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+  if (place_file < 0 || pwrite(place_file, &screen, sizeof screen, 0) != sizeof screen) LOG("%s: %s", file, strerror(errno));
   pid = child("webfox-vserver");
   if (pid != 0) return pid;
   app_id = appid;

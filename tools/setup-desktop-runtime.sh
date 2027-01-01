@@ -70,4 +70,10 @@ APT_CONFIG=$A/apt.conf apt-get -q update >/dev/null
    | APT_CONFIG=$A/apt.conf xargs apt-get download -q >/dev/null 2>&1 || true
  for d in ./*.deb; do dpkg-deb -x "$d" "$F/root"; done)
 
+# Weston: a small desktop without a screen, for tools/videohole-test.py (the rest of its libraries is in gtkroot)
+mkdir -p "$A/deb/weston" "$ROOT/.tools/weston"
+(cd "$A/deb/weston" && for p in weston libweston-14-0 libaml0t64 libdisplay-info2 libevdev2 libgudev-1.0-0 libinput10 libjpeg62-turbo \
+     libmtdev1t64 libseat1 libwacom9 libwayland-server0; do APT_CONFIG=$A/apt.conf apt-get download -q "$p/trixie"; done >/dev/null
+ for d in ./*.deb; do dpkg-deb -x "$d" "$ROOT/.tools/weston"; done)
+
 echo "desktop runtime ready: $(du -sh "$G" | cut -f1) in $G"
