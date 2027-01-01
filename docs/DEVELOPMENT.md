@@ -26,9 +26,12 @@ in a package, such as your LAN addresses).
 
 ## Automated tests
 
-`tests/run.py` starts a fresh headless desktop build and checks: page load, rendering, codecs (H.264/AAC/VP9/AV1/Opus),
-video playback, audio backend, uBlock Origin + Privacy Badger install from AMO, uBlock blocking a tracker, and total
-memory against the TV budget (`--memory-budget`, default 350 MB). Results: `build/test-out/results.json`.
+`tests/run.py` starts a fresh headless desktop build with the package's prefs and checks: page load, rendering, codecs
+(H.264/AAC/VP9/AV1/Opus), video playback, the troubleshooting page, audio backend, uBlock Origin + Privacy Badger
+install from AMO, uBlock blocking a tracker, skipped Remote Settings lists, and memory after cleaning up: alone
+(`--plain-budget`, 300 MB) and with both extensions (`--memory-budget`, 390 MB). The budgets catch growth on the
+desktop; whether webfox fits a TV is measured on the TV. The troubleshooting page also needs webfox's chrome code in the
+build, as for `memguard-test.py` below. Results: `build/test-out/results.json`.
 `tools/fxq.py` queries a running build via Marionette: `gfx`, `media` (MediaSource types, whether 720p/1080p
 would play smoothly, about:support's codec table), `addon`, `js`.
 `tools/memguard-test.py` checks the tab limiter, memory watchdog and WebGL menu item (`webos/chrome/`) in a running
