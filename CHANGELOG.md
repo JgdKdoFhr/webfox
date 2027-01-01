@@ -17,6 +17,7 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 - With little free memory, the memory guard switched back and forth between its two warning levels and cleaned up more
   often than intended, which could make the page stutter (#83).
+- The troubleshooting page (about:support) stayed empty (#99).
 
 ### Changed
 
