@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <libgen.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +19,11 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "screensaver.h"
+
+/* exists while a video plays; /tmp is RAM on the TV */
+#define VIDEO_FLAG "/tmp/webfox.video"
 
 static void logmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void logmsg(const char *fmt, ...) {
@@ -244,6 +250,8 @@ int main(int argc, char **argv) {
   args[a] = NULL;
 
   for (int i = 0; i < a; i++) logmsg("argv[%d] = %s", i, args[i]);
+  setenv("WEBFOX_VIDEO_FLAG", VIDEO_FLAG, 1);
+  pid_t saver = screensaver_start(appid, VIDEO_FLAG);
   /* run Firefox as a child so that its end (exit code / signal) shows up in the log */
   pid_t pid = fork();
   if (pid == 0) {
@@ -258,6 +266,8 @@ int main(int argc, char **argv) {
   int status;
   while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
   }
+  if (saver > 0) kill(saver, SIGKILL);
+  unlink(VIDEO_FLAG);
   if (WIFEXITED(status))
     logmsg("firefox exited with code %d", WEXITSTATUS(status));
   else if (WIFSIGNALED(status))

@@ -71,8 +71,7 @@ Privacy Badger — that installs and runs on **unrooted** TVs in Developer Mode.
   you visit, `tools/net-audit.py`); still open: telemetry and studies removed from the build, the content sandbox
 - [x] uBlock Origin and Privacy Badger on the TV
 - [ ] TV essentials (M10): the remote's Back and arrow keys (page, toolbar, tabs) done; still open: hardware video
-  through LG's decoder (H.264 up to 1080p30 on webOS 4, planned in #47), a TV mode for sites, no screen saver during
-  video
+  through LG's decoder (H.264 up to 1080p30 on webOS 4, planned in #47), a TV mode for sites
 - [x] Public repository and first release, 0.3.0 (M9)
 
 ## Building
