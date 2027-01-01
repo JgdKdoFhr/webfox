@@ -43,6 +43,12 @@ only gcc); `firefox` tests over Marionette which videos count.
 `tools/hwvideo-test.py` tests the whole way from a page to that player (#58): it starts desktop builds with the fake
 LG player and plays Firefox's own H.264 test files, as a file and as a stream. The Firefox side is
 `dom/media/platforms/webos` (a patch in `patches/firefox`); `MOZ_LOG=WebOSPlayer:4` shows what it does.
+Who gets the TV's only decoder (#60): a video asks for it when it is played, not when it is loaded, and takes it from
+the one before, which is paused (`WV_LOST`) and starts over with a new engine at its position when it is played again. A
+muted video never takes it from one with sound (`WV_BUSY`); it waits. That matters because the TV has no software decoder
+for H.264 (`media.ffmpeg.system-video.enabled` is off): a refused video would be an error there, not a slower video. A
+failure in the middle of a video is answered with one new engine. If LG's player never got ready in two tries, the
+launcher removes its socket, and Firefox stops offering H.264 (`WebOSPlayer::IsEnabled`).
 `tools/videohole-test.py` tests the hole in the window through which that video shows (#59): it runs the desktop build
 in a small desktop of its own (Weston) with a magenta background, which has to be visible in the hole and nowhere else,
 and compares the hole with the place the player gets. The video's frames are one transparent picture that is drawn as

@@ -166,6 +166,15 @@ def test(tmp, keep):
         check("a half-transparent bar lets it through", abs(r - 127) < 4 and abs(g - 64) < 4 and abs(b - 127) < 4, (r, g, b))
         check("the page around it is not transparent", im.getpixel((want[0] - 5, want[1] + 50)) == (0, 0, 255))
 
+        other = "const d = arguments[arguments.length - 1], v = document.body.appendChild(document.createElement('video')); v.id = 'other'; " \
+                "v.style.cssText = 'position:absolute;left:1200px;top:150px;width:560px;height:320px'; v.onloadeddata = () => d(true); " \
+                "v.src = 'test/gizmo.mp4'; setTimeout(d, 8000, false);"
+        check("a second video loads", m.js(other, "content", asynchronous=True))
+        im = shot("1-two")
+        check("not played yet, it is black and no second hole", hole(im) == want == placed() and im.getpixel((ox + 1480, oy + 310)) == (0, 0, 0),
+              (hole(im), placed(), im.getpixel((ox + 1480, oy + 310))))
+        m.js("document.querySelector('#other').remove()", "content")
+
         m.js("scrollTo(0, 100)", "content")
         im, want = shot("2-scrolled"), (ox + 200, oy + 50, 840, 480)
         check("scrolled: hole and place follow", hole(im) == want == placed(), (hole(im), placed(), want))

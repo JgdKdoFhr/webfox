@@ -1,13 +1,15 @@
 /* Fake libplayerAPIs + libAcbAPI for tools/videoplayer-test.py: real C++ member functions, so the launcher's hand-made
  * calls are checked. Behaves like the player seen on webOS 4.10 (spikes/hwvideo): loads once it has samples, its clock
  * starts at 0 and again after a flush, and it runs out of picture at the last sample. Prints one line per call to
- * stderr ("mock ..."). MOCK=ok|noload|noready|refuse|error|busy|hang selects the behaviour.
+ * stderr ("mock ..."). MOCK=ok|noload|noready|refuse|error|busy|hang|
+ * breaks selects the behaviour; breaks: an error in the middle of the first video (MOCK_MARK: a path to remember it).
  * SPDX-License-Identifier: MPL-2.0 */
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <pthread.h>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 typedef void (*cb_t)(int, long long, const char *);
 static bool mode(const char *m) { const char *e = getenv("MOCK"); return !strcmp(e ? e : "ok", m); }
@@ -33,6 +35,7 @@ static void *run(void *) {
     long long p = pos; bool tell = playing && i % 10 == 0 && vmax >= 0;
     pthread_mutex_unlock(&mu);
     if (tell) cb(0, p, nullptr);
+    if (p > 1000000000LL && mode("breaks") && !mkdir(getenv("MOCK_MARK"), 0700)) { cb(0x12, -5, "mock breaks"); return nullptr; }
   }
   return nullptr;
 }
