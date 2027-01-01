@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = f"{ROOT}/webos/launcher"
 ARM = "--arm" in sys.argv
-OPEN, VIDEO, AUDIO, PLAY, PAUSE, SEEK, PLACE, VOLUME, EOS = range(1, 10)
+OPEN, VIDEO, AUDIO, PLAY, PAUSE, SEEK, VOLUME, EOS = range(1, 9)
 READY, POSITION, SEEKED, ENDED, FAILED = range(101, 106)
 MAIN = """
 #include "videoplayer.h"
@@ -63,6 +63,11 @@ class Player:
     def text(self):
         with open(self.log) as f:
             return f.read()
+
+    def place(self, *rect):
+        """Firefox's main process: where the picture goes"""
+        with open(f"{self.path}.place", "r+b") as f:
+            f.write(struct.pack("=4i", *rect))
 
     def stop(self):
         self.p.send_signal(signal.SIGKILL)
@@ -123,7 +128,7 @@ def case_play(pl, c):
     v.play_for(0.5)
     check(c, "stands still until PLAY", not v.pos, v.pos)
     v.send(PLAY)
-    v.send(PLACE, struct.pack("=4i", 100, 50, 960, 540))
+    pl.place(100, 50, 960, 540)
     v.send(VOLUME, struct.pack("=I", 30))
     v.play_for(1.3)
     check(c, "positions are media times and go up", v.pos and 5_000_000 <= v.pos[0] < v.pos[-1] < 6_500_000, v.pos)
@@ -143,16 +148,21 @@ def case_play(pl, c):
     end = v.until(ENDED, 4)
     check(c, "the end is reported, once the last picture was shown", end and v.pos[-1] > 61_500_000, (end, v.pos[-3:]))
     for i in range(60):   # a page that scrolls
-        v.send(PLACE, struct.pack("=4i", 0, i, 640, 360))
+        pl.place(0, i, 640, 360)
         time.sleep(0.005)
-    v.send(PLACE, struct.pack("=4i", 0, 0, 1920, 2000))   # nonsense is ignored
     v.play_for(0.5)
+    for rect in (-320, -180, 640, 360), (1600, 900, 640, 360), (2000, 0, 640, 360), (0, -355, 640, 360), (5, 5, 0, 0):
+        pl.place(*rect)
+        v.play_for(0.3)
     v.s.close()
     check(c, "session ends", pl.wait(lambda: "video ended" in pl.text()))
     log = pl.text()
     places = [line for line in log.splitlines() if line.startswith("mock place")]
     check(c, "volume reaches the player", "mock volume 30" in log)
     check(c, "scrolling: few places, the last one counts", len(places) < 14 and places[-1] == "mock place 0,59 640x360", places)
+    parts = [line for line in log.splitlines() if line.startswith("mock part")]
+    check(c, "partly off the screen: that part of the video; outside: nothing",
+          parts == ["mock part 960,540 960x540 at 0,0 320x180", "mock part 0,0 960x540 at 1600,900 320x180"], parts)
     check(c, "player unloaded", "mock unload" in log)
     w = Video(pl)
     w.samples(0, 1)

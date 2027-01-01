@@ -24,7 +24,6 @@ enum {
   WV_PLAY,
   WV_PAUSE,
   WV_SEEK,     /* time_us: drop what is buffered; the next samples start at this time */
-  WV_PLACE,    /* struct wv_rect: where the picture goes, in window pixels (1920x1080) */
   WV_VOLUME,   /* uint32_t, 0..100 */
   WV_EOS,      /* no more samples until a WV_SEEK */
 };
@@ -32,6 +31,9 @@ struct wv_open {
   uint32_t width, height, fps_milli; /* fps_milli 0: unknown */
   uint32_t rate, channels;           /* of the PCM; rate 0: a video without sound */
 };
+/* Where the picture goes, in window pixels (1920x1080). Firefox's main process knows that, for each frame it draws. It
+ * writes the newest place into the file `<socket>.place`; the player reads it from there. Parts
+ * of it may be off the screen. */
 struct wv_rect {
   int32_t x, y, w, h;
 };

@@ -20,8 +20,8 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 
 ### Changed
 
-- Groundwork for hardware video (#47): the launcher can play H.264 on LG's player, and Firefox can send it videos. Off
-  for now, as the picture is not visible in the page yet (`media.webos.hwvideo.enabled`).
+- Groundwork for hardware video (#47): the launcher can play H.264 on LG's player, Firefox can send it videos, and the
+  page has a hole where the picture shows. Off for now, as it is not finished (`media.webos.hwvideo.enabled`).
 - The package has the information Homebrew Channel needs to list webfox; it is not listed there yet (#87).
 
 ## [0.3.0] - 2026-12-30

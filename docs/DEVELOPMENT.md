@@ -43,6 +43,10 @@ only gcc); `firefox` tests over Marionette which videos count.
 `tools/hwvideo-test.py` tests the whole way from a page to that player (#58): it starts desktop builds with the fake
 LG player and plays Firefox's own H.264 test files, as a file and as a stream. The Firefox side is
 `dom/media/platforms/webos` (a patch in `patches/firefox`); `MOZ_LOG=WebOSPlayer:4` shows what it does.
+`tools/videohole-test.py` tests the hole in the window through which that video shows (#59): it runs the desktop build
+in a small desktop of its own (Weston) with a magenta background, which has to be visible in the hole and nowhere else,
+and compares the hole with the place the player gets. The video's frames are one transparent picture that is drawn as
+opaque (`TextureFlags::VIDEO_HOLE`); the compositor reports its place for each frame (`CompositorWidget::SetVideoHole`).
 `tools/remote-test.py` checks the remote's keys (`webos/chrome/WebfoxRemote.sys.mjs`, `WebfoxSpatialNav*.sys.mjs`)
 in a running build the same way: `back` (menus, dialogs, separate windows, history, exit hint), `arrows` (links and
 fields on a test page) and `toolbar` (page, toolbar and tabs); start a fresh browser for each. The keys are sent as
