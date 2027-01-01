@@ -247,16 +247,21 @@ if not ARM:
     CASES.append(("nolib", failing("does not have the player")))
 
 
+def build(tmp):
+    """compiles the launcher part and the fake player into `tmp` (also for tools/hwvideo-test.py)"""
+    with open(f"{tmp}/main.c", "w") as f:
+        f.write(MAIN)
+    pre = f"{ROOT}/toolchain/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-" if ARM else ""
+    subprocess.run([f"{pre}gcc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", f"-I{SRC}",
+                    "-o", f"{tmp}/t", f"{tmp}/main.c", f"{SRC}/videoplayer.c", "-lpthread", "-ldl"], check=True)
+    subprocess.run([f"{pre}g++", "-g", "-O1", "-Wall", "-fPIC", "-shared", *(["-static-libstdc++"] if ARM else []),
+                    "-o", f"{tmp}/libplayerAPIs.so.1", f"{ROOT}/tools/mock-lg-player.cpp", "-lpthread"], check=True)
+    os.symlink("libplayerAPIs.so.1", f"{tmp}/libAcbAPI.so.1")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        with open(f"{tmp}/main.c", "w") as f:
-            f.write(MAIN)
-        pre = f"{ROOT}/toolchain/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-" if ARM else ""
-        subprocess.run([f"{pre}gcc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", f"-I{SRC}",
-                        "-o", f"{tmp}/t", f"{tmp}/main.c", f"{SRC}/videoplayer.c", "-lpthread", "-ldl"], check=True)
-        subprocess.run([f"{pre}g++", "-g", "-O1", "-Wall", "-fPIC", "-shared", *(["-static-libstdc++"] if ARM else []),
-                        "-o", f"{tmp}/libplayerAPIs.so.1", f"{ROOT}/tools/mock-lg-player.cpp", "-lpthread"], check=True)
-        os.symlink("libplayerAPIs.so.1", f"{tmp}/libAcbAPI.so.1")
+        build(tmp)
 
         def run(case):
             mode, fn = case

@@ -1,0 +1,1397 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:54:13 +0100
+Subject: [PATCH] dom/media: play H.264 with a webOS TV's hardware player
+
+webOS lets only an app's main program use the TV's video decoder. In
+webfox that is the launcher, which offers a player on a Unix socket
+(WEBFOX_VIDEO_SOCKET, protocol: webos/launcher/videoplayer.h).
+
+Use it through ExternalEngineStateMachine, so far only used for Windows'
+media engine: WebOSPlaybackEngine controls the player, WebOSDecoderModule
+passes H.264 samples through as Annex B and sends the output of Gecko's
+own audio decoders as 48 kHz stereo PCM. The player keeps sound and
+picture in sync and reports the position. If it refuses a video, the
+decoder switches to Gecko's own state machine.
+
+ExternalPlaybackEngine gets NotifyReaderSeeked(), to tell samples from
+before and after a seek apart.
+
+Behind media.webos.hwvideo.enabled, off by default. The picture is on a
+plane below the window; the page does not make room for it yet.
+
+diff --git a/dom/media/ChannelMediaDecoder.cpp b/dom/media/ChannelMediaDecoder.cpp
+index c9b799c..523f657 100644
+--- a/dom/media/ChannelMediaDecoder.cpp
++++ b/dom/media/ChannelMediaDecoder.cpp
+@@ -15,6 +15,10 @@
+ #include "base/process_util.h"
+ #include "mozilla/Preferences.h"
+ #include "mozilla/StaticPrefs_media.h"
++#ifdef MOZ_WIDGET_GTK
++#  include "ExternalEngineStateMachine.h"
++#  include "WebOSPlayer.h"
++#endif
+ 
+ namespace mozilla {
+ 
+@@ -234,6 +238,11 @@ ChannelMediaDecoder::CreateStateMachine(bool aDisableExternalEngine) {
+       !aDisableExternalEngine) {
+     return MakeAndAddRef<ExternalEngineStateMachine>(this, mReader);
+   }
++#endif
++#ifdef MOZ_WIDGET_GTK
++  if (WebOSPlayer::IsEnabled() && !aDisableExternalEngine) {
++    return MakeAndAddRef<ExternalEngineStateMachine>(this, mReader);
++  }
+ #endif
+   return MakeAndAddRef<MediaDecoderStateMachine>(this, mReader);
+ }
+diff --git a/dom/media/ExternalEngineStateMachine.cpp b/dom/media/ExternalEngineStateMachine.cpp
+index 2b0ef73..d65ee4d 100644
+--- a/dom/media/ExternalEngineStateMachine.cpp
++++ b/dom/media/ExternalEngineStateMachine.cpp
+@@ -10,6 +10,10 @@
+ #  include "mozilla/MFMediaEngineChild.h"
+ #  include "mozilla/StaticPrefs_media.h"
+ #endif
++#ifdef MOZ_WIDGET_GTK
++#  include "PDMFactory.h"
++#  include "WebOSPlayer.h"
++#endif
+ #ifdef MOZ_WMF_CDM
+ #  include "mozilla/EMEUtils.h"
+ #endif
+@@ -231,6 +235,8 @@ void ExternalEngineStateMachine::InitEngine() {
+   MOZ_ASSERT(mState.IsInitEngine() || mState.IsRecoverEngine());
+ #ifdef MOZ_WMF_MEDIA_ENGINE
+   mEngine.reset(new MFMediaEngineWrapper(this, mFrameStats));
++#elif defined(MOZ_WIDGET_GTK)
++  mEngine.reset(new WebOSPlaybackEngine(this));
+ #endif
+   if (mEngine) {
+     MOZ_ASSERT(mInfo);
+@@ -412,6 +418,14 @@ bool ExternalEngineStateMachine::IsFormatSupportedByExternalEngine(
+       aInfo.HasAudio() ? aInfo.mAudio.mMimeType.get() : "none", audioSupported,
+       aInfo.HasVideo() ? aInfo.mVideo.mMimeType.get() : "none", videoSupported);
+   return audioSupported && videoSupported;
++#elif defined(MOZ_WIDGET_GTK)
++  // Sound alone is better off in Gecko, which can mix it.
++  return aInfo.HasVideo() && WebOSPlayer::SupportsVideo(aInfo.mVideo) &&
++         !aInfo.IsEncrypted() &&
++         (!aInfo.HasAudio() ||
++          !MakeRefPtr<PDMFactory>()
++               ->Supports(SupportDecoderParams(aInfo.mAudio), nullptr)
++               .isEmpty());
+ #else
+   return false;
+ #endif
+@@ -544,6 +558,7 @@ void ExternalEngineStateMachine::OnSeekResolved(const media::TimeUnit& aUnit) {
+   PROFILER_MARKER_UNTYPED("EESM::OnReaderSeekResolved", MEDIA_PLAYBACK);
+   state->mSeekRequest.Complete();
+   state->mWaitingReaderSeeked = false;
++  mEngine->NotifyReaderSeeked();
+ 
+   // Start sending new data to the external playback engine.
+   if (HasAudio()) {
+diff --git a/dom/media/ExternalEngineStateMachine.h b/dom/media/ExternalEngineStateMachine.h
+index 17f7186..39c46eb 100644
+--- a/dom/media/ExternalEngineStateMachine.h
++++ b/dom/media/ExternalEngineStateMachine.h
+@@ -404,6 +404,8 @@ class ExternalPlaybackEngine {
+   virtual void Play() = 0;
+   virtual void Pause() = 0;
+   virtual void Seek(const media::TimeUnit& aTargetTime) = 0;
++  // The reader has finished its part of a seek; new samples follow.
++  virtual void NotifyReaderSeeked() {}
+   virtual void SetPlaybackRate(double aPlaybackRate) = 0;
+   virtual void SetVolume(double aVolume) = 0;
+   virtual void SetLooping(bool aLooping) = 0;
+diff --git a/dom/media/MediaDecoder.cpp b/dom/media/MediaDecoder.cpp
+index c6a35a9..20d4f78 100644
+--- a/dom/media/MediaDecoder.cpp
++++ b/dom/media/MediaDecoder.cpp
+@@ -381,7 +381,7 @@ bool MediaDecoder::IsVideoDecodingSuspended() const {
+ 
+ void MediaDecoder::OnPlaybackErrorEvent(const MediaResult& aError) {
+   MOZ_ASSERT(NS_IsMainThread());
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+   if (aError == NS_ERROR_DOM_MEDIA_EXTERNAL_ENGINE_NOT_SUPPORTED_ERR ||
+       aError == NS_ERROR_DOM_MEDIA_CDM_PROXY_NOT_SUPPORTED_ERR) {
+     (void)SwitchStateMachine(aError);
+@@ -391,7 +391,7 @@ void MediaDecoder::OnPlaybackErrorEvent(const MediaResult& aError) {
+   DecodeError(aError);
+ }
+ 
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+ bool MediaDecoder::SwitchStateMachine(const MediaResult& aError) {
+   MOZ_ASSERT(aError == NS_ERROR_DOM_MEDIA_EXTERNAL_ENGINE_NOT_SUPPORTED_ERR ||
+              aError == NS_ERROR_DOM_MEDIA_CDM_PROXY_NOT_SUPPORTED_ERR);
+@@ -757,14 +757,14 @@ void MediaDecoder::MetadataLoaded(
+   // the media element has the latest dimensions.
+   Invalidate();
+ 
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+   SetStatusUpdateForNewlyCreatedStateMachineIfNeeded();
+ #endif
+ 
+   EnsureTelemetryReported();
+ }
+ 
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+ void MediaDecoder::SetStatusUpdateForNewlyCreatedStateMachineIfNeeded() {
+   if (!mPendingStatusUpdateForNewlyCreatedStateMachine) {
+     return;
+diff --git a/dom/media/MediaDecoder.h b/dom/media/MediaDecoder.h
+index d333519..e29e7be 100644
+--- a/dom/media/MediaDecoder.h
++++ b/dom/media/MediaDecoder.h
+@@ -555,7 +555,7 @@ class MediaDecoder : public DecoderDoctorLifeLogger<MediaDecoder> {
+   // double.
+   Variant<media::TimeUnit, double> mDuration;
+ 
+-#  ifdef MOZ_WMF_MEDIA_ENGINE
++#  if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+   // True when we need to update the newly created MDSM's status to make it
+   // consistent with the previous destroyed one.
+   bool mPendingStatusUpdateForNewlyCreatedStateMachine = false;
+@@ -600,7 +600,7 @@ class MediaDecoder : public DecoderDoctorLifeLogger<MediaDecoder> {
+ 
+   void ConnectMirrors();
+   void DisconnectMirrors();
+-#  ifdef MOZ_WMF_MEDIA_ENGINE
++#  if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+   // Return true if we switched to a new state machine.
+   bool SwitchStateMachine(const MediaResult& aError);
+ #  endif
+diff --git a/dom/media/mediasource/MediaSourceDecoder.cpp b/dom/media/mediasource/MediaSourceDecoder.cpp
+index ee40a73..f16ecf2 100644
+--- a/dom/media/mediasource/MediaSourceDecoder.cpp
++++ b/dom/media/mediasource/MediaSourceDecoder.cpp
+@@ -17,6 +17,10 @@
+ #include "VideoUtils.h"
+ #include "base/process_util.h"
+ #include "mozilla/Logging.h"
++#ifdef MOZ_WIDGET_GTK
++#  include "ExternalEngineStateMachine.h"
++#  include "WebOSPlayer.h"
++#endif
+ 
+ extern mozilla::LogModule* GetMediaSourceLog();
+ 
+@@ -85,6 +89,11 @@ MediaSourceDecoder::CreateStateMachine(bool aDisableExternalEngine) {
+       !aDisableExternalEngine) {
+     return MakeAndAddRef<ExternalEngineStateMachine>(this, mReader);
+   }
++#endif
++#ifdef MOZ_WIDGET_GTK
++  if (WebOSPlayer::IsEnabled() && !aDisableExternalEngine) {
++    return MakeAndAddRef<ExternalEngineStateMachine>(this, mReader);
++  }
+ #endif
+   return MakeAndAddRef<MediaDecoderStateMachine>(this, mReader);
+ }
+@@ -391,7 +400,7 @@ bool MediaSourceDecoder::HadCrossOriginRedirects() {
+   return false;
+ }
+ 
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+ void MediaSourceDecoder::MetadataLoaded(
+     UniquePtr<MediaInfo> aInfo, UniquePtr<MetadataTags> aTags,
+     MediaDecoderEventVisibility aEventVisibility) {
+diff --git a/dom/media/mediasource/MediaSourceDecoder.h b/dom/media/mediasource/MediaSourceDecoder.h
+index 1cf21c1..c03ac80 100644
+--- a/dom/media/mediasource/MediaSourceDecoder.h
++++ b/dom/media/mediasource/MediaSourceDecoder.h
+@@ -83,7 +83,7 @@ class MediaSourceDecoder : public MediaDecoder,
+   media::TimeInterval ClampIntervalToEnd(const media::TimeInterval& aInterval);
+   bool CanPlayThroughImpl() override;
+ 
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+   void MetadataLoaded(UniquePtr<MediaInfo> aInfo, UniquePtr<MetadataTags> aTags,
+                       MediaDecoderEventVisibility aEventVisibility) override;
+ #endif
+diff --git a/dom/media/platforms/PDMFactory.cpp b/dom/media/platforms/PDMFactory.cpp
+index 6af74f9..90ee04d 100644
+--- a/dom/media/platforms/PDMFactory.cpp
++++ b/dom/media/platforms/PDMFactory.cpp
+@@ -53,6 +53,10 @@
+ #ifdef MOZ_OMX
+ #  include "OmxDecoderModule.h"
+ #endif
++#ifdef MOZ_WIDGET_GTK
++#  include "WebOSDecoderModule.h"
++#  include "WebOSPlayer.h"
++#endif
+ #include <functional>
+ 
+ #include "FFVPXRuntimeLinker.h"
+@@ -335,6 +339,11 @@ RefPtr<PlatformDecoderModule::CreateDecoderPromise> PDMFactory::CreateDecoder(
+     MOZ_ASSERT(mNullPDM);
+     return CreateDecoderWithPDM(mNullPDM, aParams);
+   }
++#ifdef MOZ_WIDGET_GTK
++  if (aParams.mMediaEngineId && aParams.mConfig.IsAudio()) {
++    return WebOSDecoderModule::CreatePlayerAudioDecoder(this, aParams);
++  }
++#endif
+   bool isEncrypted =
+       mEMEPDM && (aParams.mConfig.mCrypto.IsEncrypted() ||
+                   aParams.mEncryptedCustomIdent ==
+@@ -639,6 +648,11 @@ void PDMFactory::CreateUtilityPDMs() {
+ }
+ 
+ void PDMFactory::CreateContentPDMs() {
++#ifdef MOZ_WIDGET_GTK
++  if (WebOSPlayer::IsEnabled()) {
++    StartupPDM(WebOSDecoderModule::Create());
++  }
++#endif
+   if (StaticPrefs::media_gpu_process_decoder()) {
+     StartupPDM(RemoteDecoderModule::Create(RemoteMediaIn::GpuProcess));
+   }
+diff --git a/dom/media/platforms/moz.build b/dom/media/platforms/moz.build
+index 1bd4af5..00e196c 100644
+--- a/dom/media/platforms/moz.build
++++ b/dom/media/platforms/moz.build
+@@ -76,6 +76,9 @@ if CONFIG["MOZ_SYSTEM_AV1"]:
+     OS_LIBS += CONFIG["MOZ_SYSTEM_LIBAOM_LIBS"]
+     OS_LIBS += CONFIG["MOZ_SYSTEM_LIBDAV1D_LIBS"]
+ 
++if CONFIG["MOZ_WIDGET_TOOLKIT"] == "gtk":
++    DIRS += ["webos"]
++
+ if CONFIG["MOZ_OMX"]:
+     EXPORTS += [
+         "omx/OmxCoreLibLinker.h",
+diff --git a/dom/media/platforms/webos/WebOSDecoderModule.cpp b/dom/media/platforms/webos/WebOSDecoderModule.cpp
+new file mode 100644
+index 0000000..1b32dd5
+--- /dev/null
++++ b/dom/media/platforms/webos/WebOSDecoderModule.cpp
+@@ -0,0 +1,264 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "WebOSDecoderModule.h"
++
++#include "AudioConverter.h"
++#include "AudioSampleFormat.h"
++#include "ImageContainer.h"
++#include "MP4Decoder.h"
++#include "MediaData.h"
++#include "PDMFactory.h"
++#include "VideoUtils.h"
++#include "WebOSPlayer.h"
++
++namespace mozilla {
++
++// The picture is on the TV's video plane. Gecko still wants a frame for each
++// sample; all of them share one small black image.
++class WebOSVideoDecoder final : public MediaDataDecoder {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(WebOSVideoDecoder, final)
++
++  WebOSVideoDecoder(WebOSPlayer* aPlayer, const CreateDecoderParams& aParams)
++      : mPlayer(aPlayer),
++        mInfo(aParams.VideoConfig()),
++        mContainer(aParams.mImageContainer) {}
++
++  RefPtr<InitPromise> Init() override {
++    return InitPromise::CreateAndResolve(TrackInfo::kVideoTrack, __func__);
++  }
++
++  RefPtr<DecodePromise> Decode(MediaRawData* aSample) override {
++    if (!mImage && !CreateImage()) {
++      return DecodePromise::CreateAndReject(NS_ERROR_OUT_OF_MEMORY, __func__);
++    }
++    mPlayer->PushVideo(Span(aSample->Data(), aSample->Size()), aSample->mTime,
++                       aSample->GetEndTime());
++    RefPtr<MediaData> frame = VideoData::CreateFromImage(
++        mInfo.mDisplay, aSample->mOffset, aSample->mTime, aSample->mDuration,
++        mImage, aSample->mKeyframe, aSample->mTimecode);
++    return DecodePromise::CreateAndResolve(DecodedData{std::move(frame)},
++                                           __func__);
++  }
++
++  RefPtr<DecodePromise> Drain() override {
++    return DecodePromise::CreateAndResolve(DecodedData(), __func__);
++  }
++  // The player is flushed by the engine's Seek().
++  RefPtr<FlushPromise> Flush() override {
++    return FlushPromise::CreateAndResolve(true, __func__);
++  }
++  RefPtr<ShutdownPromise> Shutdown() override {
++    return ShutdownPromise::CreateAndResolve(true, __func__);
++  }
++
++  bool IsHardwareAccelerated(nsACString& aFailureReason) const override {
++    return true;
++  }
++  nsCString GetDescriptionName() const override {
++    return "webOS hardware video"_ns;
++  }
++  nsCString GetCodecName() const override { return "h264"_ns; }
++  // There is no state to lose when the format changes.
++  bool SupportDecoderRecycling() const override { return true; }
++  bool ShouldDecoderAlwaysBeRecycled() const override { return true; }
++  ConversionRequired NeedsConversion() const override {
++    return ConversionRequired::kNeedAnnexB;
++  }
++
++ private:
++  ~WebOSVideoDecoder() = default;
++
++  bool CreateImage() {
++    if (!mContainer) {
++      return false;
++    }
++    constexpr uint32_t kSize = 16;
++    uint8_t luma[kSize * kSize];
++    uint8_t chroma[kSize * kSize / 4];
++    memset(luma, 16, sizeof luma);
++    memset(chroma, 128, sizeof chroma);
++    VideoData::YCbCrBuffer buffer;
++    for (int i = 0; i < 3; i++) {
++      const uint32_t size = i ? kSize / 2 : kSize;
++      buffer.mPlanes[i].mData = i ? chroma : luma;
++      buffer.mPlanes[i].mStride = size;
++      buffer.mPlanes[i].mWidth = size;
++      buffer.mPlanes[i].mHeight = size;
++      buffer.mPlanes[i].mSkip = 0;
++    }
++    buffer.mChromaSubsampling = gfx::ChromaSubsampling::HALF_WIDTH_AND_HEIGHT;
++    buffer.mYUVColorSpace = gfx::YUVColorSpace::BT709;
++    buffer.mColorPrimaries = gfx::ColorSpace2::BT709;
++    VideoInfo info(kSize, kSize);
++    auto result = VideoData::CreateAndCopyData(
++        info, mContainer, 0, media::TimeUnit::Zero(), media::TimeUnit::Zero(),
++        buffer, true, media::TimeUnit::Zero(),
++        gfx::IntRect(0, 0, kSize, kSize), nullptr);
++    if (result.isErr()) {
++      return false;
++    }
++    RefPtr<VideoData> data = result.unwrap();
++    mImage = data->mImage;
++    return !!mImage;
++  }
++
++  const RefPtr<WebOSPlayer> mPlayer;
++  const VideoInfo mInfo;
++  const RefPtr<layers::ImageContainer> mContainer;
++  RefPtr<layers::Image> mImage;
++};
++
++class WebOSAudioDecoder final : public MediaDataDecoder {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(WebOSAudioDecoder, final)
++
++  WebOSAudioDecoder(WebOSPlayer* aPlayer, MediaDataDecoder* aDecoder)
++      : mPlayer(aPlayer), mDecoder(aDecoder) {}
++
++  RefPtr<InitPromise> Init() override { return mDecoder->Init(); }
++  RefPtr<DecodePromise> Decode(MediaRawData* aSample) override {
++    return Forward(mDecoder->Decode(aSample));
++  }
++  bool CanDecodeBatch() const override { return mDecoder->CanDecodeBatch(); }
++  RefPtr<DecodePromise> DecodeBatch(
++      nsTArray<RefPtr<MediaRawData>>&& aSamples) override {
++    return Forward(mDecoder->DecodeBatch(std::move(aSamples)));
++  }
++  RefPtr<DecodePromise> Drain() override { return Forward(mDecoder->Drain()); }
++  RefPtr<FlushPromise> Flush() override {
++    mConverter = nullptr;
++    return mDecoder->Flush();
++  }
++  RefPtr<ShutdownPromise> Shutdown() override { return mDecoder->Shutdown(); }
++
++  nsCString GetDescriptionName() const override {
++    return mDecoder->GetDescriptionName();
++  }
++  nsCString GetProcessName() const override {
++    return mDecoder->GetProcessName();
++  }
++  nsCString GetCodecName() const override { return mDecoder->GetCodecName(); }
++  bool SupportDecoderRecycling() const override {
++    return mDecoder->SupportDecoderRecycling();
++  }
++  bool ShouldDecoderAlwaysBeRecycled() const override {
++    return mDecoder->ShouldDecoderAlwaysBeRecycled();
++  }
++  ConversionRequired NeedsConversion() const override {
++    return mDecoder->NeedsConversion();
++  }
++
++ private:
++  ~WebOSAudioDecoder() = default;
++
++  RefPtr<DecodePromise> Forward(RefPtr<DecodePromise>&& aPromise) {
++    return aPromise->Then(
++        GetCurrentSerialEventTarget(), __func__,
++        [self = RefPtr{this}](DecodedData&& aResults) {
++          for (const auto& data : aResults) {
++            if (data->mType == MediaData::Type::AUDIO_DATA) {
++              self->Push(data->As<AudioData>());
++            }
++          }
++          return DecodePromise::CreateAndResolve(std::move(aResults), __func__);
++        },
++        [](const MediaResult& aError) {
++          return DecodePromise::CreateAndReject(aError, __func__);
++        });
++  }
++
++  void Push(AudioData* aAudio) {
++    Span<AudioDataValue> data = aAudio->Data();
++    if (data.IsEmpty() || !aAudio->mChannels || !aAudio->mRate) {
++      return;
++    }
++    if (!mConverter || mConverter->InputConfig().Rate() != aAudio->mRate ||
++        mConverter->InputConfig().Channels() != aAudio->mChannels) {
++      const auto layout =
++          aAudio->mChannelMap
++              ? AudioConfig::ChannelLayout::SMPTEDefault(aAudio->mChannelMap)
++              : AudioConfig::ChannelLayout(aAudio->mChannels);
++      AudioConfig in(layout, aAudio->mChannels, aAudio->mRate);
++      AudioConfig out(WebOSPlayer::kChannels, WebOSPlayer::kRate);
++      if (!AudioConverter::CanConvert(in, out)) {
++        return;
++      }
++      mConverter = MakeUnique<AudioConverter>(in, out);
++    }
++    AlignedAudioBuffer converted;
++    mConverter->Process(converted, data.Elements(),
++                        data.Length() / aAudio->mChannels);
++    nsTArray<int16_t> pcm;
++    pcm.SetLength(converted.Length());
++    ConvertAudioSamples(converted.Data(), pcm.Elements(),
++                        int(converted.Length()));
++    mPlayer->PushAudio(std::move(pcm), aAudio->mTime);
++  }
++
++  const RefPtr<WebOSPlayer> mPlayer;
++  const RefPtr<MediaDataDecoder> mDecoder;
++  UniquePtr<AudioConverter> mConverter;
++};
++
++/* static */
++already_AddRefed<PlatformDecoderModule> WebOSDecoderModule::Create() {
++  return MakeAndAddRef<WebOSDecoderModule>();
++}
++
++media::DecodeSupportSet WebOSDecoderModule::SupportsMimeType(
++    const nsACString& aMimeType, DecoderDoctorDiagnostics* aDiagnostics) const {
++  UniquePtr<TrackInfo> info = CreateTrackInfoWithMIMEType(aMimeType);
++  return info ? Supports(SupportDecoderParams(*info), aDiagnostics)
++              : media::DecodeSupportSet{};
++}
++
++media::DecodeSupportSet WebOSDecoderModule::Supports(
++    const SupportDecoderParams& aParams,
++    DecoderDoctorDiagnostics* aDiagnostics) const {
++  const VideoInfo* video = aParams.mConfig.GetAsVideoInfo();
++  if (!WebOSPlayer::IsEnabled() || !video ||
++      !WebOSPlayer::SupportsVideo(*video)) {
++    return media::DecodeSupportSet{};
++  }
++  return media::DecodeSupport::HardwareDecode;
++}
++
++already_AddRefed<MediaDataDecoder> WebOSDecoderModule::CreateVideoDecoder(
++    const CreateDecoderParams& aParams) {
++  // Without an engine this is Gecko's own state machine, which needs real
++  // frames: leave it to the next module.
++  RefPtr<WebOSPlayer> player =
++      aParams.mMediaEngineId ? WebOSPlayer::Get(*aParams.mMediaEngineId)
++                             : nullptr;
++  return player ? MakeAndAddRef<WebOSVideoDecoder>(player, aParams) : nullptr;
++}
++
++/* static */
++RefPtr<PlatformDecoderModule::CreateDecoderPromise>
++WebOSDecoderModule::CreatePlayerAudioDecoder(
++    PDMFactory* aFactory, const CreateDecoderParams& aParams) {
++  RefPtr<WebOSPlayer> player = WebOSPlayer::Get(*aParams.mMediaEngineId);
++  if (!player) {
++    return CreateDecoderPromise::CreateAndReject(
++        MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR, "The player is gone"),
++        __func__);
++  }
++  const Maybe<uint64_t> noEngine;
++  return aFactory->CreateDecoder(CreateDecoderParams(aParams, noEngine))
++      ->Then(
++          GetCurrentSerialEventTarget(), __func__,
++          [player](RefPtr<MediaDataDecoder>&& aDecoder) {
++            RefPtr<MediaDataDecoder> decoder =
++                new WebOSAudioDecoder(player, aDecoder);
++            return CreateDecoderPromise::CreateAndResolve(std::move(decoder),
++                                                          __func__);
++          },
++          [](const MediaResult& aError) {
++            return CreateDecoderPromise::CreateAndReject(aError, __func__);
++          });
++}
++
++}  // namespace mozilla
+diff --git a/dom/media/platforms/webos/WebOSDecoderModule.h b/dom/media/platforms/webos/WebOSDecoderModule.h
+new file mode 100644
+index 0000000..de89892
+--- /dev/null
++++ b/dom/media/platforms/webos/WebOSDecoderModule.h
+@@ -0,0 +1,49 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef DOM_MEDIA_PLATFORMS_WEBOS_WEBOSDECODERMODULE_H_
++#define DOM_MEDIA_PLATFORMS_WEBOS_WEBOSDECODERMODULE_H_
++
++#include "PlatformDecoderModule.h"
++
++namespace mozilla {
++
++class PDMFactory;
++
++/**
++ * "Decoders" for a playback by WebOSPlayer: the video decoder hands the
++ * compressed samples to the player and returns placeholder frames, the audio
++ * decoder is Gecko's own one, whose output also goes to the player.
++ */
++class WebOSDecoderModule final : public PlatformDecoderModule {
++ public:
++  static already_AddRefed<PlatformDecoderModule> Create();
++
++  // For audio of a playback with aParams.mMediaEngineId.
++  static RefPtr<CreateDecoderPromise> CreatePlayerAudioDecoder(
++      PDMFactory* aFactory, const CreateDecoderParams& aParams);
++
++  const char* Name() const override { return "webOS hardware video"; }
++  media::DecodeSupportSet SupportsMimeType(
++      const nsACString& aMimeType,
++      DecoderDoctorDiagnostics* aDiagnostics) const override;
++  media::DecodeSupportSet Supports(
++      const SupportDecoderParams& aParams,
++      DecoderDoctorDiagnostics* aDiagnostics) const override;
++
++ protected:
++  already_AddRefed<MediaDataDecoder> CreateVideoDecoder(
++      const CreateDecoderParams& aParams) override;
++  already_AddRefed<MediaDataDecoder> CreateAudioDecoder(
++      const CreateDecoderParams& aParams) override {
++    return nullptr;
++  }
++
++ private:
++  ~WebOSDecoderModule() override = default;
++};
++
++}  // namespace mozilla
++
++#endif  // DOM_MEDIA_PLATFORMS_WEBOS_WEBOSDECODERMODULE_H_
+diff --git a/dom/media/platforms/webos/WebOSPlayer.cpp b/dom/media/platforms/webos/WebOSPlayer.cpp
+new file mode 100644
+index 0000000..4a4271f
+--- /dev/null
++++ b/dom/media/platforms/webos/WebOSPlayer.cpp
+@@ -0,0 +1,531 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "WebOSPlayer.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <map>
++#include <poll.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++#include "MP4Decoder.h"
++#include "mozilla/StaticMutex.h"
++#include "mozilla/StaticPrefs_media.h"
++#include "nsThreadUtils.h"
++#include "prenv.h"
++
++namespace mozilla {
++
++static LazyLogModule gWebOSPlayerLog("WebOSPlayer");
++#define LOG(msg, ...)                          \
++  MOZ_LOG_FMT(gWebOSPlayerLog, LogLevel::Debug, "{} " msg, mId, ##__VA_ARGS__)
++
++// webfox: webos/launcher/videoplayer.h
++struct WireHeader {
++  uint32_t mType;
++  uint32_t mSize;
++  int64_t mTime;
++};
++struct WireOpen {
++  uint32_t mWidth, mHeight, mFpsMilli, mRate, mChannels;
++};
++enum : uint32_t {
++  WV_OPEN = 1,
++  WV_VIDEO,
++  WV_AUDIO,
++  WV_PLAY,
++  WV_PAUSE,
++  WV_SEEK,
++  WV_PLACE,
++  WV_VOLUME,
++  WV_EOS,
++  WV_READY = 101,
++  WV_POSITION,
++  WV_SEEKED,
++  WV_ENDED,
++  WV_FAILED,
++};
++
++// How far the samples may be ahead of the picture, in microseconds: ask for
++// more below kLow, stop at kHigh. Held below kStarved until kResume is reached.
++static constexpr int64_t kHigh = 2000000;
++static constexpr int64_t kLow = 1500000;
++static constexpr int64_t kResume = 500000;
++static constexpr int64_t kStarved = 100000;
++
++static StaticMutex sPlayersMutex;
++static std::map<uint64_t, WebOSPlayer*>& Players() {
++  sPlayersMutex.AssertCurrentThreadOwns();
++  static std::map<uint64_t, WebOSPlayer*> sPlayers;
++  return sPlayers;
++}
++
++/* static */
++bool WebOSPlayer::IsEnabled() {
++  return StaticPrefs::media_webos_hwvideo_enabled() &&
++         PR_GetEnv("WEBFOX_VIDEO_SOCKET");
++}
++
++/* static */
++bool WebOSPlayer::SupportsVideo(const VideoInfo& aInfo) {
++  // Before the first keyframe the size can be unknown (0).
++  return MP4Decoder::IsH264(aInfo.mMimeType) && !aInfo.mCrypto.IsEncrypted() &&
++         aInfo.mImage.width <= 1920 && aInfo.mImage.height <= 1088;
++}
++
++/* static */
++RefPtr<WebOSPlayer> WebOSPlayer::Get(uint64_t aId) {
++  StaticMutexAutoLock lock(sPlayersMutex);
++  auto it = Players().find(aId);
++  return it == Players().end() ? nullptr : it->second;
++}
++
++static uint64_t NextId() {
++  static Atomic<uint64_t> sNext(0);
++  return ++sNext;
++}
++
++WebOSPlayer::WebOSPlayer(ExternalEngineStateMachine* aOwner)
++    : mId(NextId()), mOwner(aOwner) {}
++
++WebOSPlayer::~WebOSPlayer() = default;
++
++bool WebOSPlayer::Open(const MediaInfo& aInfo) {
++  const char* path = PR_GetEnv("WEBFOX_VIDEO_SOCKET");
++  sockaddr_un address{};
++  address.sun_family = AF_UNIX;
++  if (!path || strlen(path) >= sizeof address.sun_path) {
++    return false;
++  }
++  strcpy(address.sun_path, path);
++  int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++  int wake[2] = {-1, -1};
++  if (s < 0 ||
++      connect(s, reinterpret_cast<sockaddr*>(&address), sizeof address) ||
++      pipe2(wake, O_CLOEXEC | O_NONBLOCK)) {
++    LOG("no connection to the launcher: {}", strerror(errno));
++    if (s >= 0) {
++      close(s);
++    }
++    return false;
++  }
++  fcntl(s, F_SETFL, O_NONBLOCK);
++
++  MutexAutoLock lock(mMutex);
++  mWakeWrite = wake[1];
++  mHasAudio = aInfo.HasAudio();
++  mAudioEnded = !mHasAudio;
++  WireOpen open{uint32_t(std::max(aInfo.mVideo.mImage.width, 1)),
++                uint32_t(std::max(aInfo.mVideo.mImage.height, 1)), 0,
++                mHasAudio ? kRate : 0, mHasAudio ? kChannels : 0};
++  Send(WV_OPEN, 0, &open, sizeof open);
++  RefPtr<WebOSPlayer> self = this;
++  nsresult rv = NS_NewNamedThread(
++      "WebOSPlayer", getter_AddRefs(mThread),
++      NS_NewRunnableFunction("WebOSPlayer::Run", [self, s, read = wake[0]] {
++        self->Run(s, read);
++      }));
++  if (NS_FAILED(rv)) {
++    close(s);
++    close(wake[0]);
++    close(wake[1]);
++    mWakeWrite = -1;
++    return false;
++  }
++  StaticMutexAutoLock playersLock(sPlayersMutex);
++  Players()[mId] = this;
++  LOG("opened, {}x{}, audio {}", open.mWidth, open.mHeight, mHasAudio);
++  return true;
++}
++
++void WebOSPlayer::Close() {
++  {
++    StaticMutexAutoLock lock(sPlayersMutex);
++    Players().erase(mId);
++  }
++  nsCOMPtr<nsIThread> thread;
++  {
++    MutexAutoLock lock(mMutex);
++    mOwner = nullptr;
++    mQuit = true;
++    thread = mThread.forget();
++    Wake();
++  }
++  if (thread) {
++    // Run() returns at once; joining must not block the task queue, though.
++    NS_DispatchToMainThread(NS_NewRunnableFunction(
++        "WebOSPlayer::Close", [thread] { thread->AsyncShutdown(); }));
++  }
++}
++
++void WebOSPlayer::Wake() {
++  mMutex.AssertCurrentThreadOwns();
++  if (mWakeWrite >= 0) {
++    (void)!write(mWakeWrite, "", 1);  // full: it is awake already
++  }
++}
++
++void WebOSPlayer::Run(int aSocket, int aWakeRead) {
++  nsTArray<uint8_t> in;
++  while (true) {
++    bool sending;
++    {
++      MutexAutoLock lock(mMutex);
++      if (mQuit) {
++        break;
++      }
++      sending = !mOut.empty();
++    }
++    pollfd fds[2] = {
++        {aSocket, short(POLLIN | (sending ? POLLOUT : 0)), 0},
++        {aWakeRead, POLLIN, 0},
++    };
++    if (poll(fds, 2, -1) < 0 && errno != EINTR) {
++      break;
++    }
++    if (fds[1].revents) {
++      char drain[64];
++      while (read(aWakeRead, drain, sizeof drain) > 0) {
++      }
++    }
++    // Input first: if the launcher hung up, its reason may still be there.
++    bool gone = false;
++    if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
++      uint8_t buffer[4096];
++      ssize_t n;
++      while ((n = recv(aSocket, buffer, sizeof buffer, 0)) > 0) {
++        in.AppendElements(buffer, n);
++      }
++      gone = n == 0 || (errno != EAGAIN && errno != EINTR);
++    }
++    MutexAutoLock lock(mMutex);
++    size_t at = 0;
++    while (in.Length() - at >= sizeof(WireHeader)) {
++      WireHeader header;
++      memcpy(&header, in.Elements() + at, sizeof header);
++      if (header.mSize > 4096 ||
++          in.Length() - at - sizeof header < header.mSize) {
++        gone |= header.mSize > 4096;
++        break;
++      }
++      at += sizeof header;
++      Receive(header.mType, header.mTime,
++              nsDependentCSubstring(
++                  reinterpret_cast<const char*>(in.Elements() + at),
++                  header.mSize));
++      at += header.mSize;
++    }
++    in.RemoveElementsAt(0, at);
++    if (gone) {
++      if (!mQuit) {
++        Fail("the launcher's player is gone"_ns);
++      }
++      break;
++    }
++    while (!mOut.empty()) {
++      Message& m = mOut.front();
++      ssize_t n = send(aSocket, m.mBytes.Elements() + m.mSent,
++                       m.mBytes.Length() - m.mSent, MSG_NOSIGNAL);
++      if (n < 0) {
++        break;  // EAGAIN: poll() tells when to go on; errors: see above
++      }
++      m.mSent += n;
++      if (m.mSent == m.mBytes.Length()) {
++        mOut.pop_front();
++      }
++    }
++  }
++  close(aSocket);
++  close(aWakeRead);
++  MutexAutoLock lock(mMutex);
++  close(mWakeWrite);
++  mWakeWrite = -1;
++  mOut.clear();
++  LOG("closed");
++}
++
++void WebOSPlayer::Receive(uint32_t aType, int64_t aTime,
++                          const nsACString& aText) {
++  switch (aType) {
++    case WV_READY:
++      LOG("ready");
++      break;
++    case WV_POSITION:
++      if (mSeeksSent || mNeedStart || mIgnoreSamples) {
++        break;  // still from the old place
++      }
++      mPosition = aTime;
++      Notify(ExternalEngineEvent::Timeupdate);
++      UpdateBuffers();
++      break;
++    case WV_SEEKED:
++      LOG("seeked to {}, {} left", aTime, mSeeksSent - 1);
++      if (mSeeksSent && --mSeeksSent == 0 && !mNeedStart && mSeekTarget) {
++        mSeekTarget.reset();
++        Notify(ExternalEngineEvent::Seeked);
++      }
++      break;
++    case WV_ENDED:
++      if (mVideoEnded && mAudioEnded && !mSeeksSent && !mNeedStart) {
++        LOG("ended");
++        mPosition = std::max(mVideoEnd, mAudioEnd);
++        Notify(ExternalEngineEvent::Timeupdate);
++        Notify(ExternalEngineEvent::Ended);
++      }
++      break;
++    case WV_FAILED:
++      Fail(aText);
++      break;
++  }
++}
++
++void WebOSPlayer::Send(uint32_t aType, int64_t aTime, const void* aData,
++                       size_t aSize) {
++  if (mFailed || mQuit) {
++    return;
++  }
++  WireHeader header{aType, uint32_t(aSize), aTime};
++  Message m;
++  m.mBytes.SetCapacity(sizeof header + aSize);
++  m.mBytes.AppendElements(reinterpret_cast<const uint8_t*>(&header),
++                          sizeof header);
++  m.mBytes.AppendElements(static_cast<const uint8_t*>(aData), aSize);
++  mOut.push_back(std::move(m));
++  Wake();
++}
++
++void WebOSPlayer::Notify(ExternalEngineEvent aEvent) {
++  if (mOwner) {
++    mOwner->NotifyEvent(aEvent);
++  }
++}
++
++void WebOSPlayer::Fail(const nsACString& aReason) {
++  if (mFailed) {
++    return;
++  }
++  mFailed = true;
++  MOZ_LOG_FMT(gWebOSPlayerLog, LogLevel::Warning, "{} failed: {}", mId,
++              PromiseFlatCString(aReason).get());
++  if (mOwner) {
++    // Back to Gecko's own state machine and decoders.
++    mOwner->NotifyError(
++        MediaResult(NS_ERROR_DOM_MEDIA_EXTERNAL_ENGINE_NOT_SUPPORTED_ERR,
++                    PromiseFlatCString(aReason)));
++  }
++}
++
++void WebOSPlayer::Play(bool aPlay) {
++  MutexAutoLock lock(mMutex);
++  mWantPlay = aPlay;
++  UpdatePlaying();
++}
++
++void WebOSPlayer::UpdatePlaying() {
++  const bool play = mWantPlay && !mStarved;
++  if (play != mPlaying) {
++    mPlaying = play;
++    LOG("{}", play ? "play" : "pause");
++    Send(play ? WV_PLAY : WV_PAUSE);
++  }
++}
++
++void WebOSPlayer::Seek(const media::TimeUnit& aTarget) {
++  MutexAutoLock lock(mMutex);
++  const int64_t target = aTarget.ToMicroseconds();
++  LOG("seek to {}", target);
++  // Samples that have not left yet are of no use any more. One may be half
++  // sent: that one has to stay.
++  for (size_t i = mOut.size(); i-- > 0;) {
++    WireHeader header;
++    memcpy(&header, mOut[i].mBytes.Elements(), sizeof header);
++    if (!mOut[i].mSent &&
++        (header.mType == WV_VIDEO || header.mType == WV_AUDIO ||
++         header.mType == WV_EOS)) {
++      mOut.erase(mOut.begin() + i);
++    }
++  }
++  mSeekTarget = Some(target);
++  mIgnoreSamples = mNeedStart = true;
++  mPendingAudio.Clear();
++  mPosition = mNotBefore = target;
++  mVideoEnd = mAudioEnd = target;
++  mVideoEnded = false;
++  mAudioEnded = !mHasAudio;
++  mEnoughVideo = mEnoughAudio = false;
++  mStarved = true;
++  mToldWaiting = false;
++  UpdatePlaying();
++}
++
++void WebOSPlayer::ReaderSeeked() {
++  MutexAutoLock lock(mMutex);
++  mIgnoreSamples = false;
++}
++
++void WebOSPlayer::SetVolume(double aVolume) {
++  MutexAutoLock lock(mMutex);
++  const uint32_t volume = uint32_t(std::clamp(aVolume, 0.0, 1.0) * 100 + 0.5);
++  Send(WV_VOLUME, 0, &volume, sizeof volume);
++}
++
++media::TimeUnit WebOSPlayer::Position() {
++  MutexAutoLock lock(mMutex);
++  return media::TimeUnit::FromMicroseconds(std::max(mPosition, mNotBefore));
++}
++
++// The first video sample sets the player's clock: it starts at a keyframe,
++// which can be seconds before a seek's target.
++void WebOSPlayer::StartAt(int64_t aTime) {
++  LOG("start at {}", aTime);
++  mNeedStart = false;
++  mSeeksSent++;
++  Send(WV_SEEK, aTime);
++  mPosition = mVideoEnd = mAudioEnd = aTime;
++  nsTArray<PendingAudio> pending = std::move(mPendingAudio);
++  for (const auto& audio : pending) {
++    SendAudio(audio.mData, audio.mTime);
++  }
++}
++
++void WebOSPlayer::PushVideo(Span<const uint8_t> aData,
++                            const media::TimeUnit& aTime,
++                            const media::TimeUnit& aEndTime) {
++  MutexAutoLock lock(mMutex);
++  if (mIgnoreSamples) {
++    return;
++  }
++  const int64_t time = aTime.ToMicroseconds();
++  if (mNeedStart) {
++    StartAt(time);
++  }
++  Send(WV_VIDEO, time, aData.Elements(), aData.Length());
++  mVideoEnd = std::max(mVideoEnd, aEndTime.ToMicroseconds());
++  UpdateBuffers();
++}
++
++void WebOSPlayer::PushAudio(nsTArray<int16_t>&& aData,
++                            const media::TimeUnit& aTime) {
++  MutexAutoLock lock(mMutex);
++  if (mIgnoreSamples || aData.IsEmpty()) {
++    return;
++  }
++  const int64_t time = aTime.ToMicroseconds();
++  if (mNeedStart) {
++    mPendingAudio.AppendElement(PendingAudio{std::move(aData), time});
++    return;
++  }
++  SendAudio(aData, time);
++  UpdateBuffers();
++}
++
++void WebOSPlayer::SendSilence(int64_t aUntil) {
++  static constexpr size_t kFrames = kRate / 50;
++  static const int16_t sZero[kFrames * kChannels] = {};
++  while (aUntil - mAudioEnd >= 20000) {
++    Send(WV_AUDIO, mAudioEnd, sZero, sizeof sZero);
++    mAudioEnd += 20000;
++  }
++}
++
++void WebOSPlayer::SendAudio(const nsTArray<int16_t>& aData, int64_t aTime) {
++  const int64_t duration =
++      int64_t(aData.Length() / kChannels) * 1000000 / kRate;
++  if (aTime + duration <= mAudioEnd - 20000) {
++    return;  // before the start
++  }
++  // After a seek the audio starts at the target, but the picture at the
++  // keyframe before it. The player needs sound for the time between.
++  SendSilence(aTime);
++  Send(WV_AUDIO, aTime, aData.Elements(), aData.Length() * sizeof(int16_t));
++  mAudioEnd = std::max(mAudioEnd, aTime + duration);
++}
++
++void WebOSPlayer::UpdateBuffers() {
++  if (mNeedStart) {
++    return;
++  }
++  auto update = [&](bool& aEnough, bool aEnded, int64_t aEnd,
++                    ExternalEngineEvent aStop, ExternalEngineEvent aMore)
++                    MOZ_REQUIRES(mMutex) {
++    const int64_t ahead = aEnd - mPosition;
++    if (!aEnded && (aEnough ? ahead < kLow : ahead >= kHigh)) {
++      aEnough = !aEnough;
++      Notify(aEnough ? aStop : aMore);
++    }
++  };
++  update(mEnoughVideo, mVideoEnded, mVideoEnd,
++         ExternalEngineEvent::VideoEnough,
++         ExternalEngineEvent::RequestForVideo);
++  update(mEnoughAudio, mAudioEnded, mAudioEnd,
++         ExternalEngineEvent::AudioEnough,
++         ExternalEngineEvent::RequestForAudio);
++
++  int64_t ahead = INT64_MAX;
++  if (!mVideoEnded) {
++    ahead = mVideoEnd - mPosition;
++  }
++  if (!mAudioEnded) {
++    ahead = std::min(ahead, mAudioEnd - mPosition);
++  }
++  if (!mStarved && mPlaying && !mSeeksSent && ahead < kStarved) {
++    LOG("out of samples");
++    mStarved = mToldWaiting = true;
++    UpdatePlaying();
++    Notify(ExternalEngineEvent::Waiting);
++  } else if (mStarved && ahead >= kResume) {
++    mStarved = false;
++    UpdatePlaying();
++    if (mToldWaiting) {
++      mToldWaiting = false;
++      Notify(ExternalEngineEvent::Playing);
++    }
++  }
++}
++
++void WebOSPlayer::EndOfStream(TrackInfo::TrackType aType) {
++  MutexAutoLock lock(mMutex);
++  (aType == TrackInfo::kVideoTrack ? mVideoEnded : mAudioEnded) = true;
++  LOG("end of {}", TrackTypeToStr(aType));
++  if (!mVideoEnded || !mAudioEnded) {
++    UpdateBuffers();
++    return;
++  }
++  if (mNeedStart) {
++    // Nothing to show from here on, such as after a seek to the very end.
++    mIgnoreSamples = mNeedStart = false;
++    if (mSeekTarget) {
++      mPosition = *mSeekTarget;
++      mSeekTarget.reset();
++      Notify(ExternalEngineEvent::Seeked);
++    }
++    Notify(ExternalEngineEvent::Ended);
++    return;
++  }
++  UpdateBuffers();
++  Send(WV_EOS);
++}
++
++WebOSPlaybackEngine::WebOSPlaybackEngine(ExternalEngineStateMachine* aOwner)
++    : ExternalPlaybackEngine(aOwner), mPlayer(new WebOSPlayer(aOwner)) {}
++
++WebOSPlaybackEngine::~WebOSPlaybackEngine() { mPlayer->Close(); }
++
++RefPtr<GenericNonExclusivePromise> WebOSPlaybackEngine::Init(
++    const MediaInfo& aInfo, const InitFlagSet& aFlags) {
++  mInited = mPlayer->Open(aInfo);
++  // The TV's player gets ready only with samples, so don't wait for it here.
++  return mInited ? GenericNonExclusivePromise::CreateAndResolve(true, __func__)
++                 : GenericNonExclusivePromise::CreateAndReject(
++                       NS_ERROR_FAILURE, __func__);
++}
++
++void WebOSPlaybackEngine::Shutdown() { mPlayer->Close(); }
++
++#undef LOG
++
++}  // namespace mozilla
+diff --git a/dom/media/platforms/webos/WebOSPlayer.h b/dom/media/platforms/webos/WebOSPlayer.h
+new file mode 100644
+index 0000000..35c4328
+--- /dev/null
++++ b/dom/media/platforms/webos/WebOSPlayer.h
+@@ -0,0 +1,167 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef DOM_MEDIA_PLATFORMS_WEBOS_WEBOSPLAYER_H_
++#define DOM_MEDIA_PLATFORMS_WEBOS_WEBOSPLAYER_H_
++
++#include <deque>
++
++#include "ExternalEngineStateMachine.h"
++#include "mozilla/Maybe.h"
++#include "mozilla/Mutex.h"
++#include "nsCOMPtr.h"
++#include "nsTArray.h"
++
++class nsIThread;
++
++namespace mozilla {
++
++/**
++ * Connection to the hardware video player of a webOS TV.
++ *
++ * webOS lets only an app's main program use the TV's video decoder. That is
++ * webfox's launcher; it plays the video on a plane below the window. This class
++ * sends it H.264 access units (Annex B) and PCM over a Unix socket and gets the
++ * position back. The protocol is webos/launcher/videoplayer.h in webfox's
++ * repository.
++ *
++ * The decoders (WebOSDecoderModule) feed samples from the reader's threads, the
++ * engine (WebOSPlaybackEngine) controls it from the state machine's task queue,
++ * and a thread of its own does the socket's input and output.
++ */
++class WebOSPlayer final {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(WebOSPlayer)
++
++  static constexpr uint32_t kRate = 48000;
++  static constexpr uint32_t kChannels = 2;
++
++  // Whether hardware video is switched on and the launcher offers it.
++  static bool IsEnabled();
++  static bool SupportsVideo(const VideoInfo& aInfo);
++  static RefPtr<WebOSPlayer> Get(uint64_t aId);
++
++  explicit WebOSPlayer(ExternalEngineStateMachine* aOwner);
++  bool Open(const MediaInfo& aInfo);
++  // Ends the playback. The owner isn't called any more once this returns.
++  void Close();
++
++  uint64_t Id() const { return mId; }
++  void Play(bool aPlay);
++  void Seek(const media::TimeUnit& aTarget);
++  // The reader is at the seek's target: samples from now on belong to it.
++  void ReaderSeeked();
++  void SetVolume(double aVolume);
++  void EndOfStream(TrackInfo::TrackType aType);
++  media::TimeUnit Position();
++
++  void PushVideo(Span<const uint8_t> aData, const media::TimeUnit& aTime,
++                 const media::TimeUnit& aEndTime);
++  // S16, kRate, kChannels
++  void PushAudio(nsTArray<int16_t>&& aData, const media::TimeUnit& aTime);
++
++ private:
++  ~WebOSPlayer();
++
++  struct Message {
++    nsTArray<uint8_t> mBytes;  // with the header
++    size_t mSent = 0;
++  };
++  struct PendingAudio {
++    nsTArray<int16_t> mData;
++    int64_t mTime;
++  };
++
++  void Run(int aSocket, int aWakeRead);
++  void Receive(uint32_t aType, int64_t aTime, const nsACString& aText)
++      MOZ_REQUIRES(mMutex);
++  void Send(uint32_t aType, int64_t aTime = 0, const void* aData = nullptr,
++            size_t aSize = 0) MOZ_REQUIRES(mMutex);
++  void SendAudio(const nsTArray<int16_t>& aData, int64_t aTime)
++      MOZ_REQUIRES(mMutex);
++  void SendSilence(int64_t aUntil) MOZ_REQUIRES(mMutex);
++  void StartAt(int64_t aTime) MOZ_REQUIRES(mMutex);
++  void UpdatePlaying() MOZ_REQUIRES(mMutex);
++  void UpdateBuffers() MOZ_REQUIRES(mMutex);
++  void Notify(ExternalEngineEvent aEvent) MOZ_REQUIRES(mMutex);
++  void Fail(const nsACString& aReason) MOZ_REQUIRES(mMutex);
++  void Wake();
++
++  const uint64_t mId;
++  Mutex mMutex{"WebOSPlayer"};
++  nsCOMPtr<nsIThread> mThread;
++  ExternalEngineStateMachine* mOwner MOZ_GUARDED_BY(mMutex);
++  std::deque<Message> mOut MOZ_GUARDED_BY(mMutex);
++  int mWakeWrite MOZ_GUARDED_BY(mMutex) = -1;
++  bool mQuit MOZ_GUARDED_BY(mMutex) = false;
++  bool mFailed MOZ_GUARDED_BY(mMutex) = false;
++
++  bool mHasAudio MOZ_GUARDED_BY(mMutex) = false;
++  bool mWantPlay MOZ_GUARDED_BY(mMutex) = false;
++  bool mPlaying MOZ_GUARDED_BY(mMutex) = false;
++  // Held by us until there are enough samples: at the start, after a seek and
++  // when they ran out (only then the page was told, mToldWaiting).
++  bool mStarved MOZ_GUARDED_BY(mMutex) = true;
++  bool mToldWaiting MOZ_GUARDED_BY(mMutex) = false;
++  // Between Seek() and ReaderSeeked(): samples are from the old place.
++  bool mIgnoreSamples MOZ_GUARDED_BY(mMutex) = false;
++  // No video sample yet since the start or the last seek. The first one sets
++  // the player's clock; audio waits for it.
++  bool mNeedStart MOZ_GUARDED_BY(mMutex) = true;
++  Maybe<int64_t> mSeekTarget MOZ_GUARDED_BY(mMutex);
++  // Seeks the player has not answered yet.
++  uint32_t mSeeksSent MOZ_GUARDED_BY(mMutex) = 0;
++  nsTArray<PendingAudio> mPendingAudio MOZ_GUARDED_BY(mMutex);
++
++  // Media times in microseconds.
++  int64_t mPosition MOZ_GUARDED_BY(mMutex) = 0;
++  // Positions before this are not reported: a seek starts at the keyframe
++  // before its target.
++  int64_t mNotBefore MOZ_GUARDED_BY(mMutex) = 0;
++  int64_t mVideoEnd MOZ_GUARDED_BY(mMutex) = 0;
++  int64_t mAudioEnd MOZ_GUARDED_BY(mMutex) = 0;
++  bool mVideoEnded MOZ_GUARDED_BY(mMutex) = false;
++  bool mAudioEnded MOZ_GUARDED_BY(mMutex) = false;
++  bool mEnoughVideo MOZ_GUARDED_BY(mMutex) = false;
++  bool mEnoughAudio MOZ_GUARDED_BY(mMutex) = false;
++};
++
++/** The state machine's side of it. */
++class WebOSPlaybackEngine final : public ExternalPlaybackEngine {
++ public:
++  explicit WebOSPlaybackEngine(ExternalEngineStateMachine* aOwner);
++  ~WebOSPlaybackEngine() override;
++
++  RefPtr<GenericNonExclusivePromise> Init(const MediaInfo& aInfo,
++                                          const InitFlagSet& aFlags) override;
++  void Shutdown() override;
++  uint64_t Id() const override { return mPlayer->Id(); }
++  bool IsInited() const override { return mInited; }
++  void Play() override { mPlayer->Play(true); }
++  void Pause() override { mPlayer->Play(false); }
++  void Seek(const media::TimeUnit& aTargetTime) override {
++    mPlayer->Seek(aTargetTime);
++  }
++  void NotifyReaderSeeked() override { mPlayer->ReaderSeeked(); }
++  // The TV's player has only one speed for PCM.
++  void SetPlaybackRate(double aPlaybackRate) override {}
++  void SetVolume(double aVolume) override { mPlayer->SetVolume(aVolume); }
++  // The media element seeks back to the start by itself.
++  void SetLooping(bool aLooping) override {}
++  void SetPreservesPitch(bool aPreservesPitch) override {}
++  media::TimeUnit GetCurrentPosition() override { return mPlayer->Position(); }
++  void NotifyEndOfStream(TrackInfo::TrackType aType) override {
++    mPlayer->EndOfStream(aType);
++  }
++  bool SetCDMProxy(CDMProxy* aProxy) override { return false; }
++  void NotifyResizing(uint32_t aWidth, uint32_t aHeight) override {}
++
++ private:
++  const RefPtr<WebOSPlayer> mPlayer;
++  bool mInited = false;
++};
++
++}  // namespace mozilla
++
++#endif  // DOM_MEDIA_PLATFORMS_WEBOS_WEBOSPLAYER_H_
+diff --git a/dom/media/platforms/webos/moz.build b/dom/media/platforms/webos/moz.build
+new file mode 100644
+index 0000000..772707a
+--- /dev/null
++++ b/dom/media/platforms/webos/moz.build
+@@ -0,0 +1,15 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++EXPORTS += [
++    "WebOSDecoderModule.h",
++    "WebOSPlayer.h",
++]
++
++UNIFIED_SOURCES += [
++    "WebOSDecoderModule.cpp",
++    "WebOSPlayer.cpp",
++]
++
++FINAL_LIBRARY = "xul"
+diff --git a/dom/media/platforms/wrappers/MediaChangeMonitor.cpp b/dom/media/platforms/wrappers/MediaChangeMonitor.cpp
+index 7cbac35..52631af 100644
+--- a/dom/media/platforms/wrappers/MediaChangeMonitor.cpp
++++ b/dom/media/platforms/wrappers/MediaChangeMonitor.cpp
+@@ -74,7 +74,7 @@ class H264ChangeMonitor : public MediaChangeMonitor::CodecChangeMonitor {
+       : mCurrentConfig(aParams.VideoConfig()),
+         mFullParsing(aParams.mOptions.contains(
+             CreateDecoderParams::Option::FullH264Parsing))
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+         ,
+         mIsMediaEnginePlayback(aParams.mMediaEngineId.isSome())
+ #endif
+@@ -141,7 +141,7 @@ class H264ChangeMonitor : public MediaChangeMonitor::CodecChangeMonitor {
+       extra_data = aSample->mExtraData;
+     } else {
+       // A situation where inband SPS exists in the sample.
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+       extra_data = MergeParameterSetsWhenInbandSPSExists(extra_data);
+ #endif
+       if (H264::CompareExtraData(extra_data, mCurrentConfig.mExtraData)) {
+@@ -178,7 +178,7 @@ class H264ChangeMonitor : public MediaChangeMonitor::CodecChangeMonitor {
+     aSample->mTrackInfo = mTrackInfo;
+ 
+     bool appendExtradata = aNeedKeyFrame;
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+     // The error SPR_E_INVALID_H264_SLICE_HEADERS is caused by the media engine
+     // being unable to handle an IDR frame without a valid SPS. Therefore, we
+     // ensure that SPS should always be presented in the bytestream for all IDR
+@@ -234,7 +234,7 @@ class H264ChangeMonitor : public MediaChangeMonitor::CodecChangeMonitor {
+     mTrackInfo = new TrackInfoSharedPtr(mCurrentConfig, mStreamID++);
+   }
+ 
+-#ifdef MOZ_WMF_MEDIA_ENGINE
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
+   // Merge aExtraData, containing in-band parameter set updates having at least
+   // one SPS, with mCurrentConfig.mExtraData, and return the merged
+   // AVCDecoderConfigurationRecord. The existing PPSs (if any) are retained iff
+@@ -285,8 +285,8 @@ class H264ChangeMonitor : public MediaChangeMonitor::CodecChangeMonitor {
+   VideoInfo mCurrentConfig;
+   uint32_t mStreamID = 0;
+   const bool mFullParsing;
+-#ifdef MOZ_WMF_MEDIA_ENGINE
+-  // True if the playback is performed by Windows Media Foundation Engine.
++#if defined(MOZ_WMF_MEDIA_ENGINE) || defined(MOZ_WIDGET_GTK)
++  // True if the playback is performed by an external engine.
+   const bool mIsMediaEnginePlayback;
+ #endif
+   bool mGotSPS = false;
+diff --git a/modules/libpref/init/StaticPrefList.yaml b/modules/libpref/init/StaticPrefList.yaml
+index 8d7b5ac..7473e6c 100644
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -12624,6 +12624,13 @@
+     value: true
+     mirror: always
+ 
++# Play H.264 with the hardware player of a webOS TV, if the program that started
++# Firefox offers it (WEBFOX_VIDEO_SOCKET).
++-   name: media.webos.hwvideo.enabled
++    type: RelaxedAtomicBool
++    value: false
++    mirror: always
++
+ -   name: media.libavcodec.allow-obsolete
+     type: bool
+     value: false

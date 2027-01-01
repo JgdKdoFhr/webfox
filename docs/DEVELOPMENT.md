@@ -40,6 +40,9 @@ display and no TV, only the webOS sysroot and Firefox's build sysroot.
 only gcc); `firefox` tests over Marionette which videos count.
 `tools/videoplayer-test.py` tests the launcher's hardware video player (`webos/launcher/videoplayer.c`, protocol in
 `videoplayer.h`, #47) against a fake LG player; `--arm` does it with the TV's compiler in qemu.
+`tools/hwvideo-test.py` tests the whole way from a page to that player (#58): it starts desktop builds with the fake
+LG player and plays Firefox's own H.264 test files, as a file and as a stream. The Firefox side is
+`dom/media/platforms/webos` (a patch in `patches/firefox`); `MOZ_LOG=WebOSPlayer:4` shows what it does.
 `tools/remote-test.py` checks the remote's keys (`webos/chrome/WebfoxRemote.sys.mjs`, `WebfoxSpatialNav*.sys.mjs`)
 in a running build the same way: `back` (menus, dialogs, separate windows, history, exit hint), `arrows` (links and
 fields on a test page) and `toolbar` (page, toolbar and tabs); start a fresh browser for each. The keys are sent as
