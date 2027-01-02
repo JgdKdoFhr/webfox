@@ -21,7 +21,9 @@
 #include <gtk/gtkimmodule.h>
 #include <gdk/gdkwayland.h>
 #include <string.h>
+#include "webos-request-order.h"   /* patches/gtk: the TV's own request numbers */
 #include "text-client-protocol.h"
+#undef wl_proxy_marshal_flags
 
 #define DBG(...) do { if (debug) g_message (__VA_ARGS__); } while (0)
 static gboolean debug;

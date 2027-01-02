@@ -39,6 +39,9 @@ build that has them installed (IPK, or `defaults/pref/autoconfig.js`, `webfox.cf
 `tools/im-test.sh` checks the on-screen keyboard module (`webos/im-module`) against a fake compositor; it needs no
 display and no TV, only the webOS sysroot and Firefox's build sysroot.
 
+`tools/request-order-test.py` tests that LG's Wayland requests (menus, on-screen keyboard) go out with the numbers of the
+TV, which differ between webOS versions (#105, `patches/gtk/webos-request-order.h`): a stand-in for the TV's library, the
+real client code. It needs the webOS sysroot and gcc.
 `tools/screensaver-test.py launcher` tests the part that answers the TV's screen saver against a fake LG library (needs
 only gcc); `firefox` tests over Marionette which videos count.
 `tools/videoplayer-test.py` tests the launcher's hardware video player (`webos/launcher/videoplayer.c`, protocol in

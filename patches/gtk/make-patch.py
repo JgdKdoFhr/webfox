@@ -16,6 +16,7 @@ requires. This adds a third GDK shell variant, GDK_WAYLAND_SHELL_VARIANT_WEBOS:
   * keymaps (startup time): the default keymap is compiled once per process and shared by all seats, and a
     compositor keymap identical to one that already failed is not parsed again
   * toplevels: closing the one in front brings back the one before it (LSM would leave the application)
+  * request numbers: looked up by name in the TV's own library, LG's order differs between webOS versions
   * remote keys: toplevels claim the Back key from LG's system UI, and Back (an LG keycode) arrives as XF86Back
 
 usage: make-patch.py <pristine gtk-3.24.x dir> <webos-shell.xml> <output.patch>
@@ -46,6 +47,9 @@ shutil.copy(xml, os.path.join(mod, "gdk/wayland/protocol/webos-shell.xml"))
 # webOS window manager treats each popup surface as a new app window and minimizes the browser
 shutil.copy(os.path.join(os.path.dirname(xml), "webos-surface-group.xml"),
             os.path.join(mod, "gdk/wayland/protocol/webos-surface-group.xml"))
+# the order of LG's requests differs between webOS versions (#105): included around the two client headers
+shutil.copy(os.path.join(os.path.dirname(xml), "webos-request-order.h"),
+            os.path.join(mod, "gdk/wayland/webos-request-order.h"))
 edit("gdk/wayland/meson.build", "  ['cursor-shape-v1', 'private', ],\n",
      "  ['cursor-shape-v1', 'private', ],\n  ['webos-shell', 'private', ],\n  ['webos-surface-group', 'private', ],\n")
 
@@ -64,8 +68,10 @@ edit("gdk/wayland/gdkdisplay-wayland.h",
 edit("gdk/wayland/gdkdisplay-wayland.h",
      "#include <gdk/wayland/xdg-shell-unstable-v6-client-protocol.h>\n",
      "#include <gdk/wayland/xdg-shell-unstable-v6-client-protocol.h>\n"
+     '#include "webos-request-order.h"\n'
      "#include <gdk/wayland/webos-shell-client-protocol.h>\n"
-     "#include <gdk/wayland/webos-surface-group-client-protocol.h>\n")
+     "#include <gdk/wayland/webos-surface-group-client-protocol.h>\n"
+     "#undef wl_proxy_marshal_flags\n")
 edit("gdk/wayland/gdkdisplay-wayland.c",
      '  else if (strcmp (interface, "zxdg_shell_v6") == 0)\n',
      '  else if (strcmp (interface, "wl_shell") == 0)\n'

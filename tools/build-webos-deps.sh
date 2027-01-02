@@ -228,7 +228,7 @@ done
 # webfox's own components (sources in the repo), built against the stack above
 build_local() {
   local name=$1 dir=$2 log=$LOGDIR/$1.log hash
-  hash=$(cat "$dir"/* | sha256sum | cut -c1-12)
+  hash=$(cat "$dir"/* "$FXW_ROOT/patches/gtk/webos-request-order.h" | sha256sum | cut -c1-12)
   if [ $# -gt 2 ] || [ ! -f "$BLD/$name/.done-$hash" ]; then
     echo "== $name (local)"
     rm -rf "$BLD/$name"
