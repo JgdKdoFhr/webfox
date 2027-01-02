@@ -50,6 +50,8 @@ shutil.copy(os.path.join(os.path.dirname(xml), "webos-surface-group.xml"),
 # the order of LG's requests differs between webOS versions (#105): included around the two client headers
 shutil.copy(os.path.join(os.path.dirname(xml), "webos-request-order.h"),
             os.path.join(mod, "gdk/wayland/webos-request-order.h"))
+edit("gdk/wayland/meson.build", "dependencies: [ gdk_deps, gdk_wayland_deps, ])",
+     "dependencies: [ gdk_deps, gdk_wayland_deps, cc.find_library('dl', required: false), ])")
 edit("gdk/wayland/meson.build", "  ['cursor-shape-v1', 'private', ],\n",
      "  ['cursor-shape-v1', 'private', ],\n  ['webos-shell', 'private', ],\n  ['webos-surface-group', 'private', ],\n")
 

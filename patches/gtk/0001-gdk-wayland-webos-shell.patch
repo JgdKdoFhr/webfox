@@ -1156,6 +1156,12 @@
  ]
  if wlprotocolsdep.version().version_compare('>=1.21')
    proto_sources += [['xdg-activation', 'staging', 'v1', ]]
+@@ -114,4 +116,4 @@
+                                   '-DG_LOG_DOMAIN="Gdk"',
+                                 ] + common_cflags,
+                                 link_args: common_ldflags,
+-                                dependencies: [ gdk_deps, gdk_wayland_deps, ])
++                                dependencies: [ gdk_deps, gdk_wayland_deps, cc.find_library('dl', required: false), ])
 --- /dev/null
 +++ b/gdk/wayland/webos-request-order.h
 @@ -0,0 +1,137 @@
