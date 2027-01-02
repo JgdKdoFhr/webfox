@@ -18,6 +18,8 @@ webfox uses [semantic versioning](https://semver.org/) for its own version (see
 - With little free memory, the memory guard switched back and forth between its two warning levels and cleaned up more
   often than intended, which could make the page stutter (#83).
 - The troubleshooting page (about:support) stayed empty (#99).
+- On newer TVs, webfox sent some requests for menus and the on-screen keyboard with the wrong number, as LG changed
+  their order after webOS 4. That probably closed webfox when a menu opened (#105; not yet confirmed on such a TV).
 
 ### Changed
 

@@ -12,7 +12,7 @@ mkdir -p "$O"
 .tools/bin/wayland-scanner private-code webos/im-module/text.xml "$O/text-protocol.c" 2>/dev/null
 inc=(-isystem "$R/lib/x86_64-linux-gnu/glib-2.0/include")   # before glib-2.0: glibconfig.h for 64 bit
 for d in gtk-3.0 glib-2.0 pango-1.0 harfbuzz cairo gdk-pixbuf-2.0 atk-1.0 fribidi freetype2; do inc+=(-isystem "$S/$d"); done
-gcc -std=gnu11 -Wall -Wno-unused-function -Wno-deprecated-declarations -Wno-unused-variable -g -I"$O" "${inc[@]}" \
+gcc -std=gnu11 -Wall -Wno-unused-function -Wno-deprecated-declarations -Wno-unused-variable -g -I"$O" -Ipatches/gtk "${inc[@]}" \
   -idirafter "$S" \
   tests/im-ok-key-test.c "$O/text-protocol.c" -o "$O/im-ok-key-test" \
   -l:libgtk-3.so.0 -l:libgdk-3.so.0 -l:libgobject-2.0.so.0 -l:libglib-2.0.so.0 \
