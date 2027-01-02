@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: JgdKdoFhr <107460522+JgdKdoFhr@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:14:28 +0100
+Subject: [PATCH] dom/media: webOS player: exact seeks, upright videos
+
+A seek starts at the keyframe before its target. The time the page saw stood
+still until the picture arrived at the target. Players such as hls.js take that
+for a stall and seek a little further, which started it all over again. The
+launcher now gets the target too and rushes through the samples before it; the
+buffers are counted from the target.
+
+Accept 1080x1920 as well as 1920x1080, and log why a video is not for the TV's
+player.
+
+diff --git a/dom/media/ExternalEngineStateMachine.cpp b/dom/media/ExternalEngineStateMachine.cpp
+index 121da07..ec5fac9 100644
+--- a/dom/media/ExternalEngineStateMachine.cpp
++++ b/dom/media/ExternalEngineStateMachine.cpp
+@@ -420,12 +420,17 @@ bool ExternalEngineStateMachine::IsFormatSupportedByExternalEngine(
+   return audioSupported && videoSupported;
+ #elif defined(MOZ_WIDGET_GTK)
+   // Sound alone is better off in Gecko, which can mix it.
+-  return aInfo.HasVideo() && WebOSPlayer::SupportsVideo(aInfo.mVideo) &&
+-         !aInfo.IsEncrypted() &&
+-         (!aInfo.HasAudio() ||
+-          !MakeRefPtr<PDMFactory>()
+-               ->Supports(SupportDecoderParams(aInfo.mAudio), nullptr)
+-               .isEmpty());
++  const bool supported =
++      aInfo.HasVideo() && WebOSPlayer::SupportsVideo(aInfo.mVideo) &&
++      !aInfo.IsEncrypted() &&
++      (!aInfo.HasAudio() ||
++       !MakeRefPtr<PDMFactory>()
++            ->Supports(SupportDecoderParams(aInfo.mAudio), nullptr)
++            .isEmpty());
++  if (!supported && aInfo.HasVideo()) {
++    WebOSPlayer::LogRefused(aInfo);
++  }
++  return supported;
+ #else
+   return false;
+ #endif
+diff --git a/dom/media/platforms/webos/WebOSPlayer.cpp b/dom/media/platforms/webos/WebOSPlayer.cpp
+index 6a8b2fa..de58ddc 100644
+--- a/dom/media/platforms/webos/WebOSPlayer.cpp
++++ b/dom/media/platforms/webos/WebOSPlayer.cpp
+@@ -82,11 +82,17 @@ bool WebOSPlayer::IsEnabled() {
+          gfx::gfxVars::UseSoftwareWebRender() && !access(path, F_OK);
+ }
+ 
++// 1920x1080, also upright.
++static bool IsSizeSupported(const gfx::IntSize& aSize) {
++  return std::max(aSize.width, aSize.height) <= 1920 &&
++         std::min(aSize.width, aSize.height) <= 1088;
++}
++
+ /* static */
+ bool WebOSPlayer::SupportsVideo(const VideoInfo& aInfo) {
+   // Before the first keyframe the size can be unknown (0).
+   if (!MP4Decoder::IsH264(aInfo.mMimeType) || aInfo.mCrypto.IsEncrypted() ||
+-      aInfo.mImage.width > 1920 || aInfo.mImage.height > 1088) {
++      !IsSizeSupported(aInfo.mImage)) {
+     return false;
+   }
+   SPSData sps;
+@@ -101,6 +107,19 @@ bool WebOSPlayer::SupportsVideo(const VideoInfo& aInfo) {
+           sps.profile_idc == 100);
+ }
+ 
++/* static */
++void WebOSPlayer::LogRefused(const MediaInfo& aInfo) {
++  const VideoInfo& video = aInfo.mVideo;
++  SPSData sps;
++  const bool known = video.mExtraData &&
++                     H264::DecodeSPSFromExtraData(video.mExtraData, sps);
++  MOZ_LOG_FMT(gWebOSPlayerLog, LogLevel::Debug,
++              "not for the TV's player: {} {}x{}, profile {}, encrypted {}, {}",
++              video.mMimeType.get(), video.mImage.width, video.mImage.height,
++              known ? int(sps.profile_idc) : -1, aInfo.IsEncrypted(),
++              aInfo.HasAudio() ? aInfo.mAudio.mMimeType.get() : "no sound");
++}
++
+ /* static */
+ bool WebOSPlayer::ShouldOfferVideo(const VideoInfo& aInfo) {
+   return SupportsVideo(aInfo) &&
+@@ -621,14 +640,16 @@ media::TimeUnit WebOSPlayer::Position() {
+   return media::TimeUnit::FromMicroseconds(std::max(mPosition, mNotBefore));
+ }
+ 
+-// The first video sample sets the player's clock: it starts at a keyframe,
+-// which can be seconds before a seek's target.
++// The first video sample is a keyframe, which can be seconds before a seek's
++// target. The launcher rushes through what is between them, without sound; here
++// everything counts from the target.
+ void WebOSPlayer::StartAt(int64_t aTime) {
+-  LOG("start at {}", aTime);
++  const int64_t target = std::max(aTime, mNotBefore);
++  LOG("start at {} for {}", aTime, target);
+   mNeedStart = false;
+   mSeeksSent++;
+-  Send(WV_SEEK, aTime);
+-  mPosition = mVideoEnd = mAudioEnd = aTime;
++  Send(WV_SEEK, aTime, &target, sizeof target);
++  mPosition = mVideoEnd = mAudioEnd = target;
+   nsTArray<PendingAudio> pending = std::move(mPendingAudio);
+   for (const auto& audio : pending) {
+     SendAudio(audio.mData, audio.mTime);
+@@ -692,16 +713,23 @@ void WebOSPlayer::SendSilence(int64_t aUntil) {
+ }
+ 
+ void WebOSPlayer::SendAudio(const nsTArray<int16_t>& aData, int64_t aTime) {
+-  const int64_t duration =
+-      int64_t(aData.Length() / kChannels) * 1000000 / kRate;
+-  if (aTime + duration <= mAudioEnd - 20000) {
++  const size_t frames = aData.Length() / kChannels;
++  const int64_t end = aTime + int64_t(frames) * 1000000 / kRate;
++  if (end <= mAudioEnd - 20000) {
+     return;  // before the start
+   }
+-  // After a seek the audio starts at the target, but the picture at the
+-  // keyframe before it. The player needs sound for the time between.
+-  SendSilence(aTime);
+-  Send(WV_AUDIO, aTime, aData.Elements(), aData.Length() * sizeof(int16_t));
+-  mAudioEnd = std::max(mAudioEnd, aTime + duration);
++  SendSilence(aTime);  // a gap
++  size_t skip = 0;
++  if (mAudioEnd == mNotBefore && aTime < mNotBefore) {
++    // Only the part from the seek's target on.
++    skip = std::min(size_t((mNotBefore - aTime) * kRate / 1000000), frames);
++  }
++  if (skip < frames) {
++    Send(WV_AUDIO, aTime + int64_t(skip) * 1000000 / kRate,
++         aData.Elements() + skip * kChannels,
++         (frames - skip) * kChannels * sizeof(int16_t));
++  }
++  mAudioEnd = std::max(mAudioEnd, end);
+ }
+ 
+ void WebOSPlayer::UpdateBuffers() {
+diff --git a/dom/media/platforms/webos/WebOSPlayer.h b/dom/media/platforms/webos/WebOSPlayer.h
+index 2994ec4..784f761 100644
+--- a/dom/media/platforms/webos/WebOSPlayer.h
++++ b/dom/media/platforms/webos/WebOSPlayer.h
+@@ -49,6 +49,8 @@ class WebOSPlayer final {
+   // Whether pages may be told that this format plays. Stricter than the above:
+   // a page that can choose should not choose what may stutter.
+   static bool ShouldOfferVideo(const VideoInfo& aInfo);
++  // Says in the log why a video is left to Gecko's own decoders.
++  static void LogRefused(const MediaInfo& aInfo);
+   // Some sites prefer formats that only play in software, if they are told that
+   // those work. Whether to hide them from this one.
+   static bool ShouldHideSoftwareVideo(nsIURI* aURI);

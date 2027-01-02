@@ -22,8 +22,9 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = f"{ROOT}/webos/launcher"
 ARM = "--arm" in sys.argv
-OPEN, VIDEO, AUDIO, PLAY, PAUSE, SEEK, VOLUME, EOS = range(1, 9)
-READY, POSITION, SEEKED, ENDED, FAILED = range(101, 106)
+OPEN, VIDEO, AUDIO, PLAY, PAUSE, SEEK, VOLUME, EOS, LEVEL, SIZE = range(1, 11)
+ACCEPTED, READY, POSITION, SEEKED, ENDED, FAILED, LOST, BUSY = range(100, 108)
+IDLE, MUTED, AUDIBLE = range(3)
 MAIN = """
 #include "videoplayer.h"
 #include <unistd.h>
@@ -43,7 +44,7 @@ class Player:
     def __init__(self, tmp, mode):
         self.dir = tempfile.mkdtemp(dir=tmp)
         self.path, self.log = f"{self.dir}/s", f"{self.dir}/log"
-        env = dict(os.environ, MOCK=mode)
+        env = dict(os.environ, MOCK=mode, MOCK_MARK=f"{self.dir}/mark")
         cmd = [f"{tmp}/t", self.path]
         if ARM:
             cmd = [f"{ROOT}/.tools/bin/qemu-arm", "-L", f"{ROOT}/.tools/tvroot", "-E", f"LD_LIBRARY_PATH={tmp}", *cmd]
@@ -77,11 +78,11 @@ class Player:
 class Video:
     """Firefox's side of one connection"""
 
-    def __init__(self, player, start=0, rate=48000, channels=2, size=(1920, 1080)):
+    def __init__(self, player, start=0, rate=48000, channels=2, size=(1920, 1080), level=AUDIBLE, take=True):
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(player.path)
         self.got, self.pos, self.buf = [], [], b""
-        self.send(OPEN, struct.pack("=5I", *size, 30000, rate, channels), start)
+        self.send(OPEN, struct.pack("=7I", *size, 30000, rate, channels, level, take), start)
 
     def send(self, kind, data=b"", t=0):
         try:
@@ -154,15 +155,21 @@ def case_play(pl, c):
     for rect in (-320, -180, 640, 360), (1600, 900, 640, 360), (2000, 0, 640, 360), (0, -355, 640, 360), (5, 5, 0, 0):
         pl.place(*rect)
         v.play_for(0.3)
+    pl.place(-320, -180, 640, 360)
+    v.send(SIZE, struct.pack("=2I", 640, 360))
+    v.play_for(0.4)
     v.s.close()
     check(c, "session ends", pl.wait(lambda: "video ended" in pl.text()))
     log = pl.text()
     places = [line for line in log.splitlines() if line.startswith("mock place")]
     check(c, "volume reaches the player", "mock volume 30" in log)
     check(c, "scrolling: few places, the last one counts", len(places) < 14 and places[-1] == "mock place 0,59 640x360", places)
+    v_sizes = log.count('now 640x360')
+    check(c, "the new size of the video is used", v_sizes == 1, v_sizes)
     parts = [line for line in log.splitlines() if line.startswith("mock part")]
     check(c, "partly off the screen: that part of the video; outside: nothing",
-          parts == ["mock part 960,540 960x540 at 0,0 320x180", "mock part 0,0 960x540 at 1600,900 320x180"], parts)
+          parts == ["mock part 960,540 960x540 at 0,0 320x180", "mock part 0,0 960x540 at 1600,900 320x180",
+                    "mock part 960,540 960x540 at 0,0 320x180", "mock part 320,180 320x180 at 0,0 320x180"], parts)
     check(c, "player unloaded", "mock unload" in log)
     w = Video(pl)
     w.samples(0, 1)
@@ -178,6 +185,25 @@ def case_silent(pl, c):
     check(c, "video without sound runs", v.pos and v.pos[-1] > 500_000, v.pos)
 
 
+def case_exact_seek(pl, c):
+    """a seek starts at a keyframe, here 5 s before its target: that must not take 5 s, or show times before the target"""
+    for sound in True, False:
+        v = Video(pl) if sound else Video(pl, rate=0, channels=0)
+        v.send(SEEK, struct.pack("=q", 65_000_000), t=60_000_000)
+        v.send(PLAY)
+        for i in range(210):
+            v.send(VIDEO, b"\0\0\0\1" + bytes([0x65 if i == 0 else 0x41]) * 3000, 60_000_000 + i * 1000000 // 30)
+            if sound and i >= 150:
+                v.send(AUDIO, bytes(6400), 60_000_000 + i * 1000000 // 30)
+        v.until(READY)
+        v.play_for(1.5)
+        kind = "with" if sound else "without"
+        check(c, f"{kind} sound: no time before the target", v.pos and min(v.pos) >= 65_000_000, v.pos)
+        check(c, f"{kind} sound: runs on soon", v.pos and 65_500_000 < v.pos[-1] < 66_500_000, v.pos)
+        v.s.close()
+        time.sleep(0.3)
+
+
 def case_early_seek(pl, c):
     v = Video(pl)
     v.send(SEEK, t=30_000_000)
@@ -189,27 +215,50 @@ def case_early_seek(pl, c):
     v.send(SEEK, t=90_000_000)
     v.send(SEEK, t=10_000_000)
     v.samples(10_000_000, 2)
-    while (v.until(SEEKED) or (10_000_000,))[0] != 10_000_000:
-        pass
+    check(c, "each seek gets its answer", v.until(SEEKED) and v.until(SEEKED) == (10_000_000, ""))
     v.pos.clear()
     v.play_for(0.8)
     check(c, "two seeks in a row: the last one counts", v.pos and 10_000_000 <= v.pos[0] < 11_000_000, v.pos)
 
 
 def case_two(pl, c):
-    a = Video(pl)
+    a = Video(pl, level=MUTED)
     a.samples(0, 2)
     a.send(PLAY)
+    check(c, "the first one is accepted", a.until(ACCEPTED))
     a.until(READY)
-    b = Video(pl)
-    b.samples(0, 1)
-    f = b.until(FAILED, 6)
-    check(c, "second video is told to use software", f and "another video" in f[1], f)
+    a.send(LEVEL, struct.pack("=I", AUDIBLE))
+    a.play_for(0.2)
+    t = time.time()
+    check(c, "a muted video does not take the decoder from one with sound", Video(pl, level=MUTED).until(BUSY, 3), time.time() - t)
+    check(c, "nor does one that asks again", Video(pl, take=False).until(BUSY, 3))
     a.pos.clear()
     a.play_for(0.5)
     a.samples(2_000_000, 1)
     a.play_for(0.5)
     check(c, "the first one plays on", a.pos, a.pos)
+    b = Video(pl)
+    b.samples(0, 1)
+    check(c, "a video with sound takes it", b.until(ACCEPTED, 8) and b.until(READY))
+    check(c, "the first one is told", a.until(LOST, 1), a.got[-3:])
+    check(c, "and given no other reason", not any(k == FAILED for k, _, _ in a.got), a.got[-3:])
+    b.send(LEVEL, struct.pack("=I", IDLE))
+    b.play_for(0.2)
+    d = Video(pl, level=MUTED, take=False)
+    d.samples(0, 1)
+    check(c, "a paused video gives it to anyone", d.until(READY) and b.until(LOST, 1))
+
+
+def case_gone(pl, c):
+    """LG's player never works: the socket goes, so Firefox stops offering H.264"""
+    for i in range(2):
+        check(c, f"still offered, try {i + 1}", os.path.exists(pl.path))
+        v = Video(pl)
+        v.samples(0, 1)
+        v.until(FAILED, 20)
+        v.s.close()
+        time.sleep(0.5)
+    check(c, "no longer offered", pl.wait(lambda: not os.path.exists(pl.path), 3))
 
 
 def case_hang(pl, c):
@@ -242,6 +291,10 @@ def case_busy(pl, c):
 def case_refused(pl, c):
     f = Video(pl, size=(3840, 2160)).until(FAILED)
     check(c, "4K is refused", f and "1920" in f[1], f)
+    f = Video(pl, size=(1080, 1920))
+    f.samples(0, 1)
+    check(c, "an upright video is accepted", f.until(ACCEPTED))
+    f.s.close()
     s = socket.socket(socket.AF_UNIX)
     s.connect(pl.path)
     s.sendall(b"GET / HTTP/1.1\r\n\r\n")
@@ -250,9 +303,9 @@ def case_refused(pl, c):
     check(c, "still there", pl.p.poll() is None and Video(pl, size=(0, 0)).until(FAILED))
 
 
-CASES = [("ok", case_play), ("ok", case_silent), ("ok", case_early_seek), ("ok", case_two), ("hang", case_hang),
+CASES = [("ok", case_play), ("ok", case_silent), ("ok", case_early_seek), ("ok", case_exact_seek), ("ok", case_two), ("hang", case_hang),
          ("noload", failing("refused to load")), ("noready", failing("did not get ready")), ("refuse", failing("refuses the video")),
-         ("error", failing("mock error")), ("busy", case_busy), ("ok", case_refused)]
+         ("error", failing("mock error")), ("noload", case_gone), ("busy", case_busy), ("ok", case_refused)]
 if not ARM:
     CASES.append(("nolib", failing("does not have the player")))
 

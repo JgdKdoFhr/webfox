@@ -5,7 +5,8 @@
  * the launcher. Processes, all this same program:
  *   launcher -> server (waits for connections, never loads LG's libraries) -> one session per video
  * LG's libraries leave threads behind and can crash; a session's end cleans up everything, and a crash costs one video.
- * The TV has one H.264 decoder for apps: a new video waits for the session before it to end, or gets WV_FAILED.
+ * The TV has one H.264 decoder for apps: a video that is started takes it from the one before (WV_LOST), unless that one
+ * has sound and the new one has not (WV_BUSY).
  *
  * In a session, the main thread reads the socket and the worker thread talks to LG's player. Load can block for 20 s.
  *
@@ -27,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -38,6 +40,13 @@
 
 static const char *app_id;
 static int place_file = -1;
+/* the session, for the server */
+static struct {
+  volatile uint32_t level; /* enum wv_level */
+  volatile bool ending;    /* it gives the decoder back */
+  volatile bool worked;    /* LG's player got ready once: it works on this TV */
+} *shared;
+enum { END_OK = 0, END_FAILED = 2, END_UNUSABLE = 3 }; /* exit codes of a session */
 
 static long long now_ms(void) {
   struct timespec t;
@@ -113,8 +122,9 @@ static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
 /* under `lock`: what the main thread wants from the worker */
 static struct item *queue, **queue_end = &queue;
 static size_t queued;
-static bool want_play, want_seek, want_quit, got_eos, volume_changed;
-static int64_t seek_us;
+static int want_seek; /* seeks not done yet; only the last one counts, but each gets its answer */
+static bool want_play, want_quit, got_eos, volume_changed;
+static int64_t seek_us, seek_target_us;
 static uint32_t volume = 100;
 static struct wv_open stream;
 
@@ -122,8 +132,23 @@ static void *api; /* LG's player object */
 static long acb_id;
 static volatile bool loaded, load_busy, failed;
 static char fail_text[200];
-/* media time = player time + base: the player's clock starts at 0, also after a flush */
-static volatile int64_t base_us, fed_us, shown_us = -1;
+static int end_code = END_FAILED;
+static volatile sig_atomic_t taken;
+/* The player's clock starts at 0, also after a flush. A seek starts at a keyframe, often seconds before its target: the
+ * video between them gets LEAD times close together, so the player rushes through it. From the target on, media time and
+ * the player's clock run alike. */
+static volatile int64_t base_us, target_us, lead_us, fed_us, shown_us = -1;
+#define LEAD_STEP 20000 /* one buffer of silence */
+#define LEAD_MAX 500000
+static void start_at(int64_t start, int64_t target) {
+  int64_t gap = target > start ? target - start : 0, lead = (gap / 10 + LEAD_STEP - 1) / LEAD_STEP * LEAD_STEP;
+  base_us = start, target_us = start + gap, lead_us = gap ? (lead < LEAD_MAX ? lead : LEAD_MAX) : 0;
+  if (gap && !lead_us) lead_us = LEAD_STEP;
+}
+static int64_t player_time(int64_t t) {
+  if (t >= target_us) return t - target_us + lead_us;
+  return t > base_us ? (t - base_us) * lead_us / (target_us - base_us) : 0;
+}
 static volatile long long shown_ms; /* when shown_us last moved */
 static volatile bool settling;      /* after a flush: positions of the old place may still arrive */
 
@@ -143,6 +168,9 @@ static void send_msg(uint32_t type, int64_t time_us, const char *text) {
   pthread_mutex_lock(&send_lock);
   if (send(sock, &m, sizeof m, MSG_NOSIGNAL) == sizeof m && text) (void)!send(sock, text, m.size, MSG_NOSIGNAL);
   pthread_mutex_unlock(&send_lock);
+}
+static bool size_ok(uint32_t w, uint32_t h) { /* 1920x1080, also upright */
+  return w && h && (w > h ? w : h) <= 1920 && (w > h ? h : w) <= 1088;
 }
 static void fail(const char *why) {
   if (failed) return;
@@ -165,8 +193,8 @@ static void on_acb(long id, long task, long ev, long app, long play, const char 
   if (ev < 0 && errors++ < 3) LOG("ACB error %ld: %.200s", ev, reply ? reply : "");
   if (task == place_task || place_task == -1) place_busy = false;
 }
+static struct wv_rect placed;
 static void place(void) {
-  static struct wv_rect placed;
   struct wv_rect r, v;
   static long long sent;
   long task = 0;
@@ -198,8 +226,9 @@ static void on_event(int type, long long num, const char *str) { /* LG's thread 
       int64_t t = num / 1000;
       if (settling && t > 1500000) return;
       settling = false;
-      if (base_us + t != shown_us) shown_ms = now_ms();
-      shown_us = base_us + t;
+      t = target_us + (t > lead_us ? t - lead_us : 0);
+      if (t != shown_us) shown_ms = now_ms();
+      shown_us = t;
       send_msg(WV_POSITION, shown_us, NULL);
       break;
     }
@@ -252,8 +281,9 @@ static bool player_load(void) {
            "\"bufferingCtrInfo\":{\"bufferMaxLevel\":0,\"bufferMinLevel\":0,\"preBufferByte\":0,"
            "\"qBufferLevelAudio\":0,\"qBufferLevelVideo\":0,\"srcBufferLevelAudio\":{\"minimum\":1,\"maximum\":1048576},"
            "\"srcBufferLevelVideo\":{\"minimum\":1,\"maximum\":8388608}}},\"needAudio\":false,\"queryPosition\":false,"
-           "\"adaptiveStreaming\":{\"audioOnly\":false,\"maxWidth\":1920,\"maxHeight\":1080,\"maxFrameRate\":60}}}]}",
-           app_id, stream.channels == 1 ? "mono" : "stereo", (stream.rate ? stream.rate : 48000) / 1000.0);
+           "\"adaptiveStreaming\":{\"audioOnly\":false,\"maxWidth\":%d,\"maxHeight\":%d,\"maxFrameRate\":60}}}]}",
+           app_id, stream.channels == 1 ? "mono" : "stereo", (stream.rate ? stream.rate : 48000) / 1000.0,
+           stream.height > stream.width ? 1080 : 1920, stream.height > stream.width ? 1920 : 1080);
   return smp.load(api, msg, on_event);
 }
 /* Load blocks for up to 20 s when the decoder is not free; the TV may still be taking it from another app */
@@ -270,15 +300,15 @@ static bool player_open(void) {
     api = NULL, acb_id = 0;
     sleep(1);
   }
+  if (!load_busy && !want_quit) end_code = END_UNUSABLE;
   fail(load_busy ? "no decoder free" : "LG's player refused to load");
   return false;
 }
 
 enum { TAKEN, FULL, REFUSED };
-static int feed(bool video, const void *p, unsigned n, int64_t time_us) {
+static int feed(bool video, const void *p, unsigned n, int64_t t) { /* t: player's time */
   char json[160];
   void *slot[8] = {0}; /* std::string: {char *p; size_t n; char local[16]}; p points at local for short text */
-  int64_t t = time_us - base_us;
   int r;
   snprintf(json, sizeof json, "{\"bufferAddr\":\"%p\",\"bufferSize\":%u,\"pts\":%lld,\"esData\":%d}", p, n,
            (long long)(t > 0 ? t : 0) * 1000, video ? 1 : 2);
@@ -289,11 +319,11 @@ static int feed(bool video, const void *p, unsigned n, int64_t time_us) {
   if (s && s != (char *)slot + sizeof(void *) + sizeof(size_t)) free(s);
   return r;
 }
-static int64_t silence_us; /* a video without sound: silence fed up to here */
+static int64_t silence_us; /* silence fed up to here (player's time): for a video without sound, and before a seek's target */
 static int feed_silence(int64_t until_us) {
   static const short zero[960 * 2]; /* 20 ms */
   int r = TAKEN;
-  while (silence_us <= until_us && (r = feed(false, zero, sizeof zero, silence_us)) == TAKEN) silence_us += 20000;
+  while (silence_us < until_us && (r = feed(false, zero, sizeof zero, silence_us)) == TAKEN) silence_us += LEAD_STEP;
   return r == FULL ? FULL : TAKEN;
 }
 
@@ -335,15 +365,16 @@ static void *worker(void *unused) {
       pthread_mutex_unlock(&lock);
       break;
     }
-    bool seek = want_seek, play = want_play, vol = volume_changed;
-    int64_t to = seek_us;
+    int seek = want_seek; /* how many */
+    bool play = want_play, vol = volume_changed;
+    int64_t to = seek_us, target = seek_target_us;
     uint32_t v = volume;
     if (seek && it) free(it), it = NULL; /* from before the seek */
     /* a flush before the load is complete is not tested on a TV: the seek waits, with the samples behind it. Before the
      * first sample there is nothing to flush (the load only completes with samples) */
     bool wait = seek && !loaded && fed_any;
-    if (wait) seek = false;
-    else if (seek) want_seek = false;
+    if (wait) seek = 0;
+    else if (seek) want_seek = 0;
     else if (!it && queue) {
       it = queue;
       queue = it->next;
@@ -355,24 +386,26 @@ static void *worker(void *unused) {
     pthread_mutex_unlock(&lock);
 
     if (!loaded && now_ms() - load_ms > 15000) {
+      end_code = END_UNUSABLE;
       fail("LG's player did not get ready");
       break;
     }
     if (loaded && !told_ready) {
-      told_ready = vol = true;
+      told_ready = vol = shared->worked = true;
       send_msg(WV_READY, 0, NULL);
     }
     if (loaded && volume_again && shown_us >= 0) volume_again = false, vol = true; /* lost if set too early */
     if (loaded && vol) set_volume(v);
     if (seek) {
       settling = fed_any;
-      base_us = to;
-      fed_us = silence_us = to;
+      start_at(to, target);
+      fed_us = target_us;
+      silence_us = 0;
       shown_us = -1;
       shown_ms = now_ms();
       if (fed_any && !smp.flush(api)) LOG("flush refused");
       eos_sent = ended = false;
-      send_msg(WV_SEEKED, to, NULL);
+      while (seek--) send_msg(WV_SEEKED, to, NULL);
       continue;
     }
     if (loaded && play != playing) {
@@ -386,10 +419,18 @@ static void *worker(void *unused) {
 
     if (wait) {
       usleep(5000);
+    } else if (it && it->type == WV_SIZE) {
+      memcpy(&stream.width, it->data, 8); /* width, height */
+      LOG("now %ux%u", stream.width, stream.height);
+      memset(&placed, 0, sizeof placed); /* the part to show is in pixels of the video */
+      free(it);
+      it = NULL;
     } else if (it) {
       bool video = it->type == WV_VIDEO;
-      int res = feed(video, it->data, it->size, it->time_us);
-      if (res == TAKEN && video && !stream.rate) feed_silence(it->time_us + 100000);
+      int64_t t = player_time(it->time_us);
+      int res = feed_silence(lead_us); /* LG's player needs sound from 0 on */
+      if (res == TAKEN) res = feed(video, it->data, it->size, t);
+      if (res == TAKEN && video && !stream.rate) feed_silence(t + 120000);
       if (res == FULL) {
         usleep(5000);
         continue;
@@ -412,11 +453,13 @@ static void *worker(void *unused) {
     } else if (eos_sent && !ended && playing && now_ms() - shown_ms > 700 && shown_us >= fed_us - 1000000) {
       /* no event for the end is known: the position stands still near the last sample */
       ended = true;
+      shared->level = WV_IDLE;
       send_msg(WV_ENDED, fed_us, NULL);
     }
   }
 out:
-  if (failed) send_msg(WV_FAILED, 0, fail_text);
+  shared->ending = true;
+  if (failed && !taken) send_msg(WV_FAILED, 0, fail_text);
   if (api && acb_id) {
     smp.unload(api);
     acb_state(ACB_UNLOADED);
@@ -425,7 +468,7 @@ out:
   }
   LOG("video ended%s", failed ? " with an error" : "");
   if (failed) hang_up(sock); /* beside the main thread, which may be reading too: either of them gets the data */
-  _exit(failed ? 2 : 0); /* LG's libraries leave threads behind */
+  _exit(failed ? end_code : END_OK); /* LG's libraries leave threads behind */
 }
 
 static bool read_all(void *p, size_t n) {
@@ -439,26 +482,39 @@ static bool read_all(void *p, size_t n) {
   return true;
 }
 
+static void on_taken(int sig) {
+  (void)sig;
+  taken = 1;
+  shutdown(sock, SHUT_RD); /* ends the loop in session() */
+}
 static void session(int fd) {
   struct wv_msg m;
+  sigset_t set;
   const char *missing;
+  bool no_player = false;
   pthread_t th;
   sock = fd;
+  signal(SIGTERM, on_taken);
+  sigemptyset(&set);
+  sigaddset(&set, SIGTERM);
+  sigprocmask(SIG_UNBLOCK, &set, NULL); /* server() */
   if (!read_all(&m, sizeof m) || m.type != WV_OPEN || m.size != sizeof stream || !read_all(&stream, sizeof stream)) {
     hang_up(sock);
     _exit(1);
   }
   LOG("video %ux%u, %u.%03u fps, sound %u Hz, %u channels", stream.width, stream.height, stream.fps_milli / 1000,
       stream.fps_milli % 1000, stream.rate, stream.channels);
-  base_us = fed_us = silence_us = m.time_us;
+  start_at(m.time_us, m.time_us);
+  fed_us = m.time_us;
   if (stream.rate && (stream.channels < 1 || stream.channels > 2)) missing = "only mono and stereo sound";
-  else if (!stream.width || !stream.height || stream.width > 1920 || stream.height > 1088) missing = "only up to 1920x1080";
-  else missing = load_libraries();
+  else if (!size_ok(stream.width, stream.height)) missing = "only up to 1920x1080";
+  else missing = load_libraries(), no_player = missing != NULL;
+  if (!missing) send_msg(WV_ACCEPTED, 0, NULL);
   if (missing || pthread_create(&th, NULL, worker, NULL)) {
     fail(missing ? missing : "no thread");
     send_msg(WV_FAILED, 0, fail_text);
     hang_up(sock);
-    _exit(2);
+    _exit(no_player ? END_UNUSABLE : END_FAILED);
   }
   while (read_all(&m, sizeof m) && m.size <= WV_MAX_MESSAGE) {
     struct item *it = malloc(sizeof *it + m.size + 1);
@@ -466,6 +522,15 @@ static void session(int fd) {
     if (!it || !read_all(it->data, m.size)) break;
     pthread_mutex_lock(&lock);
     switch (m.type) {
+      case WV_SIZE: {
+        uint32_t size[2];
+        if (m.size != sizeof size) break;
+        memcpy(size, it->data, sizeof size);
+        if (!size_ok(size[0], size[1])) {
+          fail("only up to 1920x1080");
+          break;
+        }
+      } /* fall through */
       case WV_VIDEO:
       case WV_AUDIO:
         if (!m.size) break;
@@ -482,17 +547,30 @@ static void session(int fd) {
       case WV_PLAY: want_play = true; break;
       case WV_PAUSE: want_play = false; break;
       case WV_SEEK:
-        want_seek = true, seek_us = m.time_us, got_eos = false;
+        want_seek++, seek_us = seek_target_us = m.time_us, got_eos = false;
+        if (m.size == sizeof seek_target_us) memcpy(&seek_target_us, it->data, sizeof seek_target_us);
         drop_queue();
         break;
       case WV_VOLUME:
         if (m.size == 4) memcpy(&volume, it->data, 4), volume = volume > 100 ? 100 : volume, volume_changed = true;
         break;
       case WV_EOS: got_eos = true; break;
+      case WV_LEVEL:
+        if (m.size == 4) {
+          uint32_t level;
+          memcpy(&level, it->data, 4);
+          shared->level = level;
+        }
+        break;
     }
     pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
     if (!keep) free(it);
+  }
+  shared->ending = true;
+  if (taken) {
+    LOG("another video takes the decoder");
+    send_msg(WV_LOST, 0, NULL);
   }
   pthread_mutex_lock(&lock);
   want_quit = true;
@@ -513,18 +591,45 @@ static pid_t child(const char *name) { /* fork; the child ends with its parent *
   return 0;
 }
 
+/* What a session's end says about LG's player. True: it does not work on this TV */
+static bool unusable(int status) {
+  static int bad;
+  bad = WIFEXITED(status) && WEXITSTATUS(status) == END_UNUSABLE ? bad + 1 : 0;
+  return bad >= 2 && !shared->worked; /* once may be chance */
+}
+
 static void server(const char *path) {
   struct sockaddr_un a = {.sun_family = AF_UNIX};
   int l = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   pid_t current = 0;
+  sigset_t term;
+  sigemptyset(&term);
+  sigaddset(&term, SIGTERM);
   snprintf(a.sun_path, sizeof a.sun_path, "%s", path);
-  if (l < 0 || bind(l, (struct sockaddr *)&a, sizeof a) || listen(l, 4)) {
+  shared = mmap(NULL, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  if (shared == MAP_FAILED || l < 0 || bind(l, (struct sockaddr *)&a, sizeof a) || listen(l, 16)) {
     LOG("socket %s: %s", path, strerror(errno));
     return;
   }
   for (;;) {
     struct ucred who;
+    struct pollfd p = {.fd = l, .events = POLLIN};
+    struct timeval second = {.tv_sec = 1};
+    struct { struct wv_msg m; struct wv_open o; } __attribute__((packed)) first;
     socklen_t n = sizeof who;
+    int status;
+    /* notice a session's end also while nobody asks: the socket may have to go */
+    int asked = poll(&p, 1, current > 0 ? 200 : -1);
+    for (pid_t gone; (gone = waitpid(-1, &status, WNOHANG)) > 0;) /* refusals too */
+      if (gone == current) {
+        current = 0;
+        if (unusable(status)) {
+          LOG("LG's player does not work here: no more hardware video");
+          unlink(path);
+          return;
+        }
+      }
+    if (asked <= 0) continue;
     int fd = accept4(l, NULL, NULL, SOCK_CLOEXEC);
     if (fd < 0) {
       if (errno == EINTR || errno == ECONNABORTED) continue;
@@ -535,28 +640,43 @@ static void server(const char *path) {
       close(fd);
       continue;
     }
-    /* the next video often starts while the one before is still unloading */
-    for (int i = 0; current > 0 && i < 300; i++) {
+    /* a look at the first message; the session reads it again */
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &second, sizeof second);
+    bool open = recv(fd, &first, sizeof first, MSG_PEEK | MSG_WAITALL) == sizeof first && first.m.type == WV_OPEN;
+    second.tv_sec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &second, sizeof second);
+    /* Firefox ends a video and starts the next: 300 ms to notice it. Giving the decoder back takes longer */
+    bool told = false;
+    for (int i = 0; current > 0 && i < (shared->ending || told ? 600 : 30); i++) {
       pid_t gone = waitpid(current, NULL, WNOHANG);
-      if (gone == current || (gone < 0 && errno == ECHILD)) current = 0;
-      else usleep(10000);
+      if (gone == current || (gone < 0 && errno == ECHILD)) {
+        current = 0;
+        break;
+      }
+      if (open && !told && !shared->ending &&
+          (shared->level == WV_IDLE || (first.o.take && first.o.level >= shared->level))) {
+        kill(current, SIGTERM); /* on_taken() */
+        told = true;
+      }
+      usleep(10000);
     }
-    for (pid_t gone; (gone = waitpid(-1, NULL, WNOHANG)) > 0;) /* refusals, or the session after all */
-      if (gone == current) current = 0;
     if (current > 0) {
-      static const char why[] = "another video has the decoder";
-      struct wv_msg m = {WV_FAILED, sizeof why - 1, 0};
+      struct wv_msg m = {WV_BUSY, 0, 0};
       (void)!send(fd, &m, sizeof m, MSG_NOSIGNAL);
-      (void)!send(fd, why, sizeof why - 1, MSG_NOSIGNAL);
-      LOG("refused: %s", why);
       if (child("webfox-video") == 0) { /* not here: the server must not wait */
         hang_up(fd);
         _exit(0);
       }
-    } else if ((current = child("webfox-video")) == 0) {
-      close(l);
-      session(fd);
-      _exit(0);
+    } else {
+      shared->level = open ? first.o.level : WV_IDLE;
+      shared->ending = false;
+      sigprocmask(SIG_BLOCK, &term, NULL); /* until the session can handle it */
+      if ((current = child("webfox-video")) == 0) {
+        close(l);
+        session(fd);
+        _exit(0);
+      }
+      sigprocmask(SIG_UNBLOCK, &term, NULL);
     }
     close(fd);
   }
